@@ -63,6 +63,10 @@ describe("proxy session refresh navigation", () => {
     expect(reveal.headers.get("x-middleware-next")).toBe("1");
     const extraReveal = await proxy(new NextRequest("https://pay.example.com/auth/v1/session/gifts/staging-reveal/extra", { method: "POST", headers }));
     expect(extraReveal.headers.get("location")).toContain("/login");
+    const redeem = await proxy(new NextRequest("https://pay.example.com/auth/v1/session/gifts/staging-redeem", { method: "POST", headers }));
+    expect(redeem.headers.get("x-middleware-next")).toBe("1");
+    const extraRedeem = await proxy(new NextRequest("https://pay.example.com/auth/v1/session/gifts/staging-redeem/extra", { method: "POST", headers }));
+    expect(extraRedeem.headers.get("location")).toContain("/login");
     const sibling = await proxy(new NextRequest("https://pay.example.com/auth/v1/session/gifts/redeem", {
       method: "POST", headers,
     }));

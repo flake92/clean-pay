@@ -29,7 +29,7 @@ function binding(scope: Scope) {
 
 const allowedCode = /^[\x21-\x7e]{1,128}$/u;
 
-function codeHandle(code: string, scope: Scope, keys: Keys) {
+function codeHandle(code: string, scope: Pick<Scope, "origin">, keys: Keys) {
   return createHmac("sha256", keys.lookup).update("cleanpay:gift:fixture-lookup:v1\0").update(scope.origin).update("\0").update(code).digest();
 }
 
@@ -54,5 +54,12 @@ export function openFixtureGift(envelope: unknown, scope: Scope, keys: Keys) {
     c.setAuthTag(t);
     const code = Buffer.concat([c.update(s),c.final()]).toString("utf8");
     return allowedCode.test(code) && timingSafeEqual(codeHandle(code,scope,keys),Buffer.from(handle,"hex")) ? code : null;
+  } catch { return null; }
+}
+
+export function fixtureGiftClaimDigest(code: string, origin: string, keys: Keys) {
+  try {
+    if (!allowedCode.test(code) || new URL(origin).origin !== origin || !origin.startsWith("https://")) return null;
+    return codeHandle(code,{origin},keys).toString("hex");
   } catch { return null; }
 }
