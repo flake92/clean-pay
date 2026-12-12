@@ -79,6 +79,7 @@ type AppEnv = {
   } | null;
   readiness: {
     internalSecret: string;
+    remnashopV1: boolean;
     mailpitUrl: string | null;
     remnawaveUrl: string | null;
     telegramOidcJwksUrl: string | null;
@@ -664,6 +665,7 @@ function createEnv(environment: EnvironmentSource): AppEnv {
     chatwoot,
     readiness: {
       internalSecret: required("READINESS_INTERNAL_SECRET", environment),
+      remnashopV1: bool("CLEAN_PAY_READINESS_REMNASHOP_V1", false, environment),
       mailpitUrl: optionalUrl("CLEAN_PAY_READINESS_MAILPIT_URL", environment),
       remnawaveUrl: optionalUrl("CLEAN_PAY_READINESS_REMNAWAVE_URL", environment),
       telegramOidcJwksUrl: telegramReadinessJwksUrl,

@@ -20,6 +20,7 @@ async function cancelResponseBody(response: Response) {
 
 export function createProductionReadinessGateway(): ReadinessGateway {
   const env = getEnv();
+  const cacheKey = env.readiness.remnashopV1 ? READINESS_CACHE_KEY + ":remnashop-v1" : READINESS_CACHE_KEY;
   const mailpitUrl = env.readiness.mailpitUrl;
   const remnawaveUrl = env.readiness.remnawaveUrl;
   const telegramOidcJwksUrl = env.readiness.telegramOidcJwksUrl
@@ -36,6 +37,23 @@ export function createProductionReadinessGateway(): ReadinessGateway {
       if (pong !== "PONG") throw new Error("Redis did not return PONG");
     },
     async checkRemnashop(signal) {
+      if (env.readiness.remnashopV1) {
+        const response = await credentialedFetch(new URL("/readyz", env.remnashopApiBaseUrl), {
+          method: "GET",
+          cache: "no-store",
+          signal,
+        });
+        if (response.status !== 200) {
+          await cancelResponseBody(response);
+          throw new Error(`Remnashop v1 /readyz returned ${response.status}`);
+        }
+        const body = await readBoundedJsonFromUnknown(response, { maxBytes: 1024 });
+        if (!body || typeof body !== "object" || !("status" in body) || body.status !== "ready") {
+          throw new Error("Remnashop v1 /readyz returned an unexpected status");
+        }
+        // The upstream probe covers PostgreSQL and Redis only.
+        throw new Error("Remnashop v1 dependencies are ready; CleanPay auth, payments and migration are unverified");
+      }
       const plansResponse = await credentialedFetch(`${env.remnashopApiBaseUrl}/plans/public`, {
         cache: "no-store",
         signal,
@@ -164,10 +182,10 @@ export function createProductionReadinessGateway(): ReadinessGateway {
       },
     } : {}),
     readSharedState() {
-      return redisCommand(["GET", READINESS_CACHE_KEY]);
+      return redisCommand(["GET", cacheKey]);
     },
     async writeSharedState(value, ttlSeconds) {
-      await redisCommand(["SET", READINESS_CACHE_KEY, value, "EX", ttlSeconds]);
+      await redisCommand(["SET", cacheKey, value, "EX", ttlSeconds]);
     },
   };
 }
