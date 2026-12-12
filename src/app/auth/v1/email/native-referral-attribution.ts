@@ -1,4 +1,4 @@
-import { referralAttributionCookieName, verifyReferralAttributionValue } from "@/backend/integrations/referral/referral-attribution";
+import { referralAttributionCookieName, verifyReferralAttributionValue } from "@/app/_composition/referral-runtime";
 
 export function readNativeReferralAttribution(request: Request) {
   if(process.env.NODE_ENV==="production" || process.env.CLEAN_PAY_V1_REFERRAL_ATTRIBUTION!=="true") return null;
