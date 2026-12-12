@@ -84,8 +84,28 @@ test("wrong currency, amount, plan, term, connector or absent receipt remains un
 
 test("one provider order cannot be assigned to two different operations", async () => {
   await claim();
-  await claim(id2, other);
   assert.equal(await confirm(), true);
+  assert.equal((await claim(id2, other)).decision, "DISPATCH_ONCE");
   assert.equal(await confirm({ operation: id2, claimId: other }), false);
   assert.equal((await claim(id2, other)).decision, "DO_NOT_RESEND");
+});
+
+test("fresh operation keys are blocked for dispatching and unknown selections even after price changes", async () => {
+  const race = await Promise.all([claim(), claim(id2, other)]);
+  assert.deepEqual(race.map(row => row.decision), ["DISPATCH_ONCE", "DO_NOT_RESEND"]);
+  assert.equal(await unknown(), true);
+  assert.deepEqual(await claim(id2, other, actor, 8400), { decision: "DO_NOT_RESEND", confirmed_order_id: null });
+  const { rows } = await db.query("SELECT count(*)::int AS n FROM " + schema + ".dispatch");
+  assert.equal(rows[0].n, 1);
+  assert.equal(await confirm(), true);
+  assert.equal((await claim(id2, other, actor, 8400)).decision, "DISPATCH_ONCE");
+});
+
+test("an unresolved selection never reveals a different account or connector's order", async () => {
+  await claim();
+  await unknown();
+  const routes = await Promise.all([claim(id, other, 18), claim(id2, id2, actor, 4310, "other-fixture")]);
+  assert.deepEqual(routes.map(row => [row.decision, row.confirmed_order_id]), [
+    ["DISPATCH_ONCE", null], ["DISPATCH_ONCE", null],
+  ]);
 });
