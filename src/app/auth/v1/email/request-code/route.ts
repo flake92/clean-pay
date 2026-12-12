@@ -18,6 +18,10 @@ const inputSchema = z.object({
   captchaToken: z.string().min(1).max(4096).optional(),
 }).strict();
 
+// A measured RemnaShop v1.1.1 fixture code request took 5.57 seconds.
+// Bound the single attempt without retrying possible email side effects.
+const nativeRequestCodeTimeoutMs = 10_000;
+
 function reply(status: number) {
   return new NextResponse(null, { status, headers: { "cache-control": "no-store" } });
 }
@@ -43,7 +47,7 @@ export async function POST(request: Request) {
     await assertRateLimit({ action: "v1_email_code_mailbox", email: canonical, limit: 1, windowSeconds: 60 });
     const response = await credentialedFetch(new URL("/api/v1/auth/email/code", origin), {
       method: "POST", headers: { "content-type": "application/json" }, cache: "no-store",
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(5000)]),
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(nativeRequestCodeTimeoutMs)]),
       body: JSON.stringify({ email: input.email, captcha_token: input.captchaToken }),
     });
     await cancelUpstreamResponseBody(response);

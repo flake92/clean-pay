@@ -74,3 +74,18 @@ it("allows anonymous routing to both exact OTP paths", () => {
   expect(isPublicPath("/auth/v1/email/request-code")).toBe(true);
   expect(isPublicPath("/auth/v1/email/verify")).toBe(true);
 });
+
+it("uses one bounded native code attempt without retry or a cookie on timeout", async () => {
+  const timeout = vi.spyOn(AbortSignal, "timeout");
+  try {
+    fetchMock.mockRejectedValue(new DOMException("native fixture timed out", "TimeoutError"));
+    const result = await post();
+    expect(timeout).toHaveBeenCalledWith(10_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result.status).toBe(503);
+    expect(result.headers.has("set-cookie")).toBe(false);
+    expect(redisCommand).not.toHaveBeenCalled();
+  } finally {
+    timeout.mockRestore();
+  }
+});
