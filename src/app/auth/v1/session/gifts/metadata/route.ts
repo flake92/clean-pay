@@ -12,7 +12,7 @@ const row = z.object({
   ownerId: id,
   publicRef: z.string().regex(/^[A-Za-z0-9_-]{20,128}$/u),
   status: z.enum(["AVAILABLE", "HISTORICAL_HOLD", "EXPIRED", "UNAVAILABLE"]),
-  durationDays: id,
+  durationDays: z.number().int().min(0).max(2147483647),
   planName: z.string().trim().min(1).max(120).regex(/^[^\u0000-\u001f\u007f]*$/u),
   expiresAt: z.date().nullable(),
 }).strict();

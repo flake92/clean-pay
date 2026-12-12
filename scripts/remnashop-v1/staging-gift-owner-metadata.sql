@@ -8,7 +8,7 @@ CREATE TABLE cleanpay_gift_sidecar.owner_metadata (
  owner_id integer NOT NULL CHECK (owner_id > 0),
  public_ref text NOT NULL CHECK (public_ref ~ '^[A-Za-z0-9_-]{20,128}$'),
  state text NOT NULL CHECK (state IN ('AVAILABLE','HISTORICAL_HOLD','EXPIRED','UNAVAILABLE')),
- duration_days integer NOT NULL CHECK (duration_days > 0),
+ duration_days integer NOT NULL CHECK (duration_days >= 0),
  plan_name text NOT NULL CHECK (length(plan_name) BETWEEN 1 AND 120),
  expires_at timestamptz,
  PRIMARY KEY (provider_origin, public_ref)

@@ -60,6 +60,15 @@ describe("native gift metadata staging route", () => {
       publicRef:own.publicRef,status:own.status,durationDays:30,planName:"Fixture",expiresAt:null,
     }]});
   });
+  it("keeps an unlimited duration as explicit zero without opening issuance", async () => {
+    vi.mocked(readNativeGiftMetadata).mockResolvedValue([{...own, durationDays:0}]);
+    const response=await POST(request());
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({items:[{durationDays:0,status:own.status,expiresAt:null}]});
+    vi.mocked(credentialedFetch).mockResolvedValue(Response.json({id:3,email:session.canonicalEmail}));
+    vi.mocked(readNativeGiftMetadata).mockResolvedValue([{...own, durationDays:-1}]);
+    expect((await POST(request())).status).toBe(503);
+  });
   it("denies a mismatched native email even when native numeric actor ID matches", async () => {
     vi.mocked(credentialedFetch).mockResolvedValue(Response.json({id:3,email:"other@example.org"}));
     expect((await POST(request())).status).toBe(401);
