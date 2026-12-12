@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import StagingGiftPage from "@/app/gift/staging/page";
 import { fixtureGiftUiConfig } from "@/app/gift/staging/fixture-ui-config";
-import { StagingGiftPanel } from "@/frontend/components/staging-gift-panel";
+import { StagingGiftClient } from "@/app/gift/staging/staging-gift-client";
 const m=vi.hoisted(()=>({actor:vi.fn(),headers:vi.fn(),fetch:vi.fn()}));
 vi.mock("next/headers",()=>({headers:m.headers}));
 vi.mock("next/navigation",()=>({notFound:()=>{throw new Error("not found");}}));
@@ -55,7 +55,7 @@ it("makes only the same-origin fixture checkout and explicit noncached reveal av
   expect(screen.queryByText(code)).toBeNull();
 });
 it("retries an uncertain redemption with the same operation and clears the code on confirmation",async()=>{
-  render(createElement(StagingGiftPanel,{checkout:null}));
+  render(createElement(StagingGiftClient,{checkout:null}));
   m.fetch.mockRejectedValueOnce(new Error("network")).mockResolvedValueOnce(Response.json({simulated:true,recorded:true}));
   const field=screen.getByLabelText("Код тестового подарка") as HTMLInputElement;
   fireEvent.change(field,{target:{value:code}});

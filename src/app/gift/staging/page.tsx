@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { getEnv, nativeSessionEnabled } from "@/app/_composition/remnashop-v1-runtime";
 import { resolveVerifiedNativeGiftActor } from "@/app/auth/v1/session/gifts/verified-actor";
-import { StagingGiftPanel } from "@/frontend/components/staging-gift-panel";
+import { StagingGiftClient } from "./staging-gift-client";
 import { fixtureGiftUiConfig } from "./fixture-ui-config";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +20,6 @@ export default async function StagingGiftPage() {
   return <main className="p-4">
     <h1>Подарок: тестовый стенд</h1>
     <p>Реальных списаний и изменений подписок нет.</p>
-    <StagingGiftPanel checkout={actor.accountId === config.buyerId ? config.checkout : null} />
+    <StagingGiftClient checkout={actor.accountId === config.buyerId ? config.checkout : null} />
   </main>;
 }

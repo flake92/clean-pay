@@ -1,22 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-type Quote = { operationId: string; quoteHash: string };
+import { Button, InputText } from "@/frontend/components/sakai/form-foundation";
+export type StagingGiftCheckout = { operationId: string; quoteHash: string };
 type Action = "checkout" | "reveal" | "redeem";
-const urls: Record<Action,string> = {
-  checkout:"/auth/v1/session/gifts/staging-checkout",
-  reveal:"/auth/v1/session/gifts/staging-reveal",
-  redeem:"/auth/v1/session/gifts/staging-redeem",
-};
-async function submit(action: Action, payload: object) {
-  return fetch(urls[action],{
-    method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify(payload),
-    credentials:"same-origin", cache:"no-store", redirect:"error",
-  });
-}
+export type StagingGiftSubmit = (action:Action,payload:object)=>Promise<{status:number;body:Record<string,unknown>|null}>;
 const allowedCode = /^[\x21-\x7e]{1,128}$/u;
 
-export function StagingGiftPanel({checkout}: {checkout: Quote | null}) {
+export function StagingGiftPanel({checkout,submit}: {checkout: StagingGiftCheckout | null; submit: StagingGiftSubmit}) {
   const [notice,setNotice] = useState("");
   const [issuedCode,setIssuedCode] = useState("");
   const [enteredCode,setEnteredCode] = useState("");
@@ -42,8 +33,8 @@ export function StagingGiftPanel({checkout}: {checkout: Quote | null}) {
       const response=await submit(action,payload);
       if(response.status===401){setEnteredCode("");setNotice("Сессия истекла. Войдите заново.");return;}
       if(response.status===404){setNotice(action==="reveal"?"Тестовый код пока недоступен.":"Тестовый код недоступен.");return;}
-      if(!response.ok){setNotice("Нет подтверждения. Повторите эту же операцию.");return;}
-      const body=await response.json();
+      if(response.status<200 || response.status>=300){setNotice("Нет подтверждения. Повторите эту же операцию.");return;}
+      const body=response.body;
       if(body?.simulated!==true)throw new Error();
       if(action==="checkout" && response.status===202 && body.invoiceRef==="fixture-"+checkout!.operationId){
         setNotice("Тестовый счёт создан. Дождитесь подтверждения стендом.");return;
@@ -64,17 +55,17 @@ export function StagingGiftPanel({checkout}: {checkout: Quote | null}) {
   return <div className="flex flex-column gap-4">
     {checkout && <section aria-label="Покупатель">
       <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={busy} onClick={()=>void act("checkout")}>Создать тестовый счёт</button>
-        <button type="button" disabled={busy} onClick={()=>void act("reveal")}>Показать тестовый код</button>
+        <Button type="button" disabled={busy} onClick={()=>void act("checkout")}>Создать тестовый счёт</Button>
+        <Button type="button" disabled={busy} onClick={()=>void act("reveal")}>Показать тестовый код</Button>
       </div>
       {issuedCode && <p><code aria-label="Тестовый код покупателя">{issuedCode}</code>{" "}
-        <button type="button" onClick={()=>setIssuedCode("")}>Скрыть код</button></p>}
+        <Button type="button" onClick={()=>setIssuedCode("")}>Скрыть код</Button></p>}
     </section>}
     <form onSubmit={event=>{event.preventDefault();void act("redeem");}}>
       <label htmlFor="fixture-gift-code">Код тестового подарка</label>{" "}
-      <input id="fixture-gift-code" type="password" maxLength={128} autoComplete="off" disabled={busy} value={enteredCode}
+      <InputText id="fixture-gift-code" type="password" maxLength={128} autoComplete="off" disabled={busy} value={enteredCode}
         onChange={event=>{setEnteredCode(event.currentTarget.value);claimOperation.current=null;}}/>
-      <button type="submit" disabled={busy}>Погасить тестовый подарок</button>
+      <Button type="submit" disabled={busy}>Погасить тестовый подарок</Button>
     </form>
     <p role="status">{notice}</p>
   </div>;

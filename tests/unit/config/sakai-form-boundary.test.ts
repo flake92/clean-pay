@@ -11,6 +11,7 @@ const expectedFormOwners = [
   "frontend/components/link-account-panel.tsx",
   "frontend/components/profile-panel.tsx",
   "frontend/components/register-email-confirm-form.tsx",
+  "frontend/components/staging-gift-panel.tsx",
   "frontend/components/verify-email-panel.tsx",
 ];
 const directPrimeFormControl = /from\s+["']primereact\/(?:button|calendar|checkbox|dropdown|inputmask|inputnumber|inputswitch|inputtext|message|multiselect|password|radiobutton|selectbutton|textarea)["']/;
