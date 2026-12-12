@@ -28,6 +28,7 @@ const publicPagePaths = new Set([
   "/auth/v1/session/transactions",
   "/auth/v1/session/catalog",
   "/auth/v1/session/quote",
+  "/auth/v1/session/subscriptions/quote",
   "/auth/telegram/start",
   "/auth/telegram/callback",
   "/auth/telegram/webapp",
