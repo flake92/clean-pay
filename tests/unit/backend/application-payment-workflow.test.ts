@@ -287,6 +287,58 @@ describe("application payment workflow", () => {
     }));
   });
 
+  it("does not charge again when a provider accepted before a lost response and the caller retries", async () => {
+    const key = "test-lost-response";
+    const dispatchKey = "test-upstream-key";
+    const operationId = "test-operation";
+    const accepted = { ...payment, payment_id: "test-provider-receipt" };
+    const acceptedAtProvider = new Map<string, typeof accepted>();
+    const providerAccept = vi.fn((upstreamKey: string) => {
+      acceptedAtProvider.set(upstreamKey, accepted);
+    });
+    const readProviderReceipt = vi.fn((upstreamKey: string) => acceptedAtProvider.get(upstreamKey));
+    const timeout = Object.assign(new Error("lost provider response"), { code: "UPSTREAM_UNAVAILABLE" });
+    const port = gateway({
+      beginOperation: vi.fn()
+        .mockResolvedValueOnce({ state: "missing" })
+        .mockResolvedValueOnce({ state: "execute", operationId, claimToken: "test-claim", upstreamKey: dispatchKey })
+        .mockResolvedValueOnce({ state: "pending", operationId, reason: "IN_PROGRESS" }),
+      dispatch: vi.fn(async ({ upstreamKey }) => {
+        providerAccept(upstreamKey);
+        throw timeout;
+      }),
+    });
+
+    await expect(executePaymentWorkflow(port, { kind: "PURCHASE", request }, key))
+      .resolves.toEqual({ status: "pending", operationId, retryAfterSeconds: 5 });
+    expect(port.settleAfterDispatch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      operationId, outcome: "UNKNOWN", error: timeout,
+    }));
+
+    await expect(executePaymentWorkflow(port, { kind: "PURCHASE", request }, key))
+      .resolves.toEqual({ status: "pending", operationId, retryAfterSeconds: 5 });
+    expect(port.beginOperation).toHaveBeenNthCalledWith(3, expect.objectContaining({
+      idempotencyKey: key, createIfMissing: false,
+    }));
+    expect(port.markDispatched).toHaveBeenCalledOnce();
+    expect(port.completeSuccess).not.toHaveBeenCalled();
+
+    // The test simulates the reconciliation adapter recording a read-only
+    // provider receipt; it does not pretend to exercise that adapter or v1.
+    const receipt = readProviderReceipt(dispatchKey);
+    expect(receipt).toBe(accepted);
+    vi.mocked(port.beginOperation).mockResolvedValueOnce({
+      state: "replay", outcome: "success", operationId, responseStatus: 200, response: accepted,
+    });
+    await expect(executePaymentWorkflow(port, { kind: "PURCHASE", request }, key))
+      .resolves.toEqual({ status: "completed", operationId, payment: accepted });
+
+    expect(readProviderReceipt).toHaveBeenCalledExactlyOnceWith(dispatchKey);
+    expect(providerAccept).toHaveBeenCalledExactlyOnceWith(dispatchKey);
+    expect(port.dispatch).toHaveBeenCalledOnce();
+  });
+
+
   it("rethrows a classified post-dispatch failure after settlement", async () => {
     const upstreamError = Object.assign(new Error("rejected"), { code: "PAYMENT_FAILED" });
     const port = gateway({
