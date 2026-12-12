@@ -47,7 +47,7 @@ describe("proxy session refresh navigation", () => {
   const previousPublicAppUrl = process.env.NEXT_PUBLIC_APP_URL;
   const previousAliasOrigins = process.env.NEXT_PUBLIC_APP_ALIAS_ORIGINS;
 
-  it("passes only native gift metadata to its own session gate instead of the legacy login redirect", async () => {
+  it("passes the exact staged native gift routes to its own session gate instead of the legacy login redirect", async () => {
     const headers = { origin: "https://pay.example.com", cookie: "__Host-cleanpay-v1-session=" + "a".repeat(64) };
     const handler = await proxy(new NextRequest("https://pay.example.com/auth/v1/session/gifts/metadata", {
       method: "POST", headers,
@@ -55,6 +55,10 @@ describe("proxy session refresh navigation", () => {
     expect(handler.headers.get("x-middleware-next")).toBe("1");
     expect(handler.headers.get("location")).toBeNull();
 
+    const checkout = await proxy(new NextRequest("https://pay.example.com/auth/v1/session/gifts/staging-checkout", { method: "POST", headers }));
+    expect(checkout.headers.get("x-middleware-next")).toBe("1");
+    const nested = await proxy(new NextRequest("https://pay.example.com/auth/v1/session/gifts/staging-checkout/extra", { method: "POST", headers }));
+    expect(nested.headers.get("location")).toContain("/login");
     const sibling = await proxy(new NextRequest("https://pay.example.com/auth/v1/session/gifts/redeem", {
       method: "POST", headers,
     }));

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { startNativeGiftInvoice, type NativeGiftInvoicePorts } from "../../../scripts/remnashop-v1/staging-start-native-gift-invoice";
+import { startNativeGiftInvoice, type NativeGiftInvoicePorts } from "@/application/payments/start-native-gift-invoice";
 
 const actor = { origin: "https://gift.fixture.invalid", ownerId: 3 };
 const operation = "00000000-0000-4000-8000-000000000001";
