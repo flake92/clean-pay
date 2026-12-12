@@ -3,9 +3,8 @@ import { canonicalV1Email } from "@/app/auth/v1/email/canonical-email";
 import {
   cancelUpstreamResponseBody, credentialedFetch, getEnv, loadNativeSession,
   nativeOrigin, nativeSessionEnabled, readBoundedResponseText, readNativeSessionHandle,
-  validateRequestSource,
+  validateRequestSource, readNativeGiftMetadata,
 } from "@/app/_composition/remnashop-v1-runtime";
-import { readNativeGiftMetadata } from "@/backend/integrations/remnashop/native-gift-metadata-reader";
 
 const id = z.number().int().min(1).max(2147483647);
 const nativeActor = z.object({ id, email: z.string().email().max(255) });

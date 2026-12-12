@@ -1,9 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/auth/v1/session/gifts/metadata/route";
-import { readNativeGiftMetadata } from "@/backend/integrations/remnashop/native-gift-metadata-reader";
-import { credentialedFetch, loadNativeSession, nativeSessionEnabled, readNativeSessionHandle, validateRequestSource } from "@/app/_composition/remnashop-v1-runtime";
+import { credentialedFetch, loadNativeSession, nativeSessionEnabled, readNativeGiftMetadata, readNativeSessionHandle, validateRequestSource } from "@/app/_composition/remnashop-v1-runtime";
 
-vi.mock("@/backend/integrations/remnashop/native-gift-metadata-reader", () => ({ readNativeGiftMetadata: vi.fn() }));
 vi.mock("@/app/_composition/remnashop-v1-runtime", () => ({
   cancelUpstreamResponseBody: vi.fn(),
   credentialedFetch: vi.fn(),
@@ -12,6 +10,7 @@ vi.mock("@/app/_composition/remnashop-v1-runtime", () => ({
   nativeOrigin: () => new URL("https://remnashop.fixture.invalid"),
   nativeSessionEnabled: vi.fn(),
   readNativeSessionHandle: vi.fn(),
+  readNativeGiftMetadata: vi.fn(),
   readBoundedResponseText: (r: Response) => r.text(),
   validateRequestSource: vi.fn(),
 }));

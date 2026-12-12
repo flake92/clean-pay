@@ -32,3 +32,7 @@ export {
   readNativeSessionHandle,
   refreshNativeSession,
 } from "@/backend/integrations/remnashop/native-cabinet-session";
+
+export {
+  readNativeGiftMetadata,
+} from "@/backend/integrations/remnashop/native-gift-metadata-reader";
