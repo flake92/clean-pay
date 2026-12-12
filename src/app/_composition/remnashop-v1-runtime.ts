@@ -45,3 +45,8 @@ export {
   storeTelegramSession,
   telegramSessionCookie,
 } from "@/backend/integrations/remnashop/native-telegram-session";
+
+export {
+  nativeMergePreview,
+  saveNativeMergePreview,
+} from "@/backend/integrations/remnashop/native-merge-preview";
