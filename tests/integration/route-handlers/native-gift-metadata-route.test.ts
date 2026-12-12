@@ -74,6 +74,17 @@ describe("native gift metadata staging route", () => {
     expect((await POST(request())).status).toBe(401);
     expect(readNativeGiftMetadata).not.toHaveBeenCalled();
   });
+  it("denies a trusted identity whose session changed before storage work", async () => {
+    vi.mocked(loadNativeSession).mockResolvedValueOnce(session)
+      .mockResolvedValueOnce({ ...session, accessToken: "renewed-test-token" });
+    expect((await POST(request())).status).toBe(401);
+    expect(readNativeGiftMetadata).not.toHaveBeenCalled();
+  });
+  it("rejects a malformed stock identity without consulting storage", async () => {
+    vi.mocked(credentialedFetch).mockResolvedValue(Response.json({ id: "3", email: session.canonicalEmail }));
+    expect((await POST(request())).status).toBe(502);
+    expect(readNativeGiftMetadata).not.toHaveBeenCalled();
+  });
   it("denies a session revoked while reading", async () => {
     vi.mocked(loadNativeSession).mockResolvedValueOnce(session).mockResolvedValueOnce(session).mockResolvedValueOnce(null);
     expect((await POST(request())).status).toBe(401);
