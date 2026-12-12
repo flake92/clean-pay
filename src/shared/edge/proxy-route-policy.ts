@@ -33,6 +33,7 @@ const publicPagePaths = new Set([
   "/gift/staging",
   "/auth/v1/session/catalog",
   "/auth/v1/session/referrals",
+  "/auth/v1/session/identities",
   "/auth/v1/session/quote",
   "/auth/v1/session/subscriptions/quote",
   "/auth/telegram/start",
