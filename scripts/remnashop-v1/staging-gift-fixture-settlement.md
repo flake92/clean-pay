@@ -1,0 +1,5 @@
+# Fixture-only settlement and sealed issuance
+
+Apply only inside the same dedicated CleanPay fixture database as the checkout journal. Separately provision a fixture settlement service. Grant it schema USAGE, database CONNECT, and EXECUTE on install_fixture_settlement only, not ownership or table access. Do not grant the function to the checkout dispatcher or a browser-facing role.
+
+A separately verified simulated event (not a response to invoice creation) supplies exact origin, owner, operation, quote fingerprint, amount, currency, external reference, event identity, canonical receipt digest and paid time. The exact original pending invoice and fixture provider are checked under lock. A sealed code may be inserted once; same event acknowledges existing issuance without swapping the envelope, and changed/conflicting events are held. No plaintext code, real API, callback route, reveal capability or grant/panel mutation is included. This SQL checks matching and replay, not signatures or key validity.
