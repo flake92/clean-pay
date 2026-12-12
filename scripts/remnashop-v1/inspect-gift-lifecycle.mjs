@@ -26,7 +26,7 @@ export function classifyGiftLifecycle(payments, codes, claims, { asOf, maxRows =
     else { ids.add(row.id); byPayment.set(key,row); }
   }
   for (const row of codes) {
-    if (!row || !validId(row.id) || !validUuid(row.gift_payment_id) || !iso(row.expires_at)
+    if (!row || !validId(row.id) || !validUuid(row.gift_payment_id) || (row.expires_at !== null && !iso(row.expires_at))
       || typeof row.gift_anonymous !== 'boolean' || typeof row.is_active !== 'boolean'
       || row.reward_type !== 'SUBSCRIPTION' || row.max_activations !== 1 || row.is_reusable !== false || row.has_plan !== true) {
       note('invalid-single-use-gift-code-shape'); continue;
@@ -69,8 +69,8 @@ export function classifyGiftLifecycle(payments, codes, claims, { asOf, maxRows =
     if (claim) {
       counts.claimedNeedsPanelReconciliation++;
       note('gift-claim-is-not-entitlement-proof');
-      if (claim.first_claim_at > code.expires_at || claim.first_claim_at > asOf) note('gift-claim-outside-valid-time');
-    } else if (code.is_active && code.expires_at > asOf) counts.unusedWithinDeadline++;
+      if ((code.expires_at !== null && claim.first_claim_at > code.expires_at) || claim.first_claim_at > asOf) note('gift-claim-outside-valid-time');
+    } else if (code.is_active && (code.expires_at === null || code.expires_at > asOf)) counts.unusedWithinDeadline++;
     else counts.unavailableWithoutClaim++;
   }
   // 1058 does not represent this lifecycle; even clean rows are not grantable.

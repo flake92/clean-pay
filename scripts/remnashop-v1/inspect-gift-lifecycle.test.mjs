@@ -66,3 +66,17 @@ test('SQL audits a 0064 fixture under read-only isolation without selecting the 
   await db.exec("UPDATE public.alembic_version SET version_num='1058'");
   assert.deepEqual((await inspectGiftLifecycle(db,{asOf:now})).blockers,{'expected-gift-source-0064':1});
 });
+
+test('legacy null expiry is usable at the snapshot but never enables cutover', () => {
+  const neverExpires={...code,expires_at:null};
+  const unused=classifyGiftLifecycle([payment],[neverExpires],[],{asOf:now});
+  assert.equal(unused.counts.unusedWithinDeadline,1);
+  assert.deepEqual(unused.blockers,{'gift-compatibility-required-before-cutover':1});
+  assert.equal(classifyGiftLifecycle([payment],[{...neverExpires,is_active:false}],[],{asOf:now}).counts.unavailableWithoutClaim,1);
+  const old=classifyGiftLifecycle([payment],[neverExpires],[{promocode_id:code.id,claim_count:1,first_claim_at:claimed}],{asOf:now});
+  assert.equal(old.blockers['gift-claim-is-not-entitlement-proof'],1);
+  assert.equal(old.blockers['gift-claim-outside-valid-time'],undefined);
+  const future=classifyGiftLifecycle([payment],[neverExpires],[{promocode_id:code.id,claim_count:1,first_claim_at:expires}],{asOf:now});
+  assert.equal(future.blockers['gift-claim-outside-valid-time'],1);
+  assert.equal(classifyGiftLifecycle([payment],[{...code,expires_at:undefined}],[],{asOf:now}).blockers['invalid-single-use-gift-code-shape'],1);
+});

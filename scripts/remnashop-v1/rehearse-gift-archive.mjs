@@ -18,7 +18,7 @@ export function planGiftArchive(snapshot, { asOf, maxRows = CAP } = {}) {
     const code = codeByPayment.get(payment.payment_id.toLowerCase());
     const claim = code ? claimByCode.get(code.id) : undefined;
     const state = claim ? 'CLAIM_UNCONFIRMED' : !code ? 'TERMINAL_WITHOUT_CODE'
-      : code.is_active && code.expires_at > asOf ? 'UNUSED_AT_SNAPSHOT' : 'UNAVAILABLE_AT_SNAPSHOT';
+      : code.is_active && (code.expires_at === null || code.expires_at > asOf) ? 'UNUSED_AT_SNAPSHOT' : 'UNAVAILABLE_AT_SNAPSHOT';
     return {
       payment_id: payment.payment_id.toLowerCase(), historical_buyer_id: payment.user_id,
       code_ref: code?.id ?? null, source_payment_status: payment.status,

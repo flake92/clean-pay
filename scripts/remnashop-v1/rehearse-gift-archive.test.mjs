@@ -100,3 +100,12 @@ test('wrong revision or existing temp table stops; late parity failure still rol
   assert.equal(inserted,true);
   assert.equal((await db.query("SELECT to_regclass('pg_temp.cleanpay_gift_archive')::text AS name")).rows[0].name,null);
 });
+
+test('null expiry is archived accurately while activation remains disabled',()=>{
+  const snapshot={...one(),codes:[{...code,expires_at:null}]};
+  const archived=planGiftArchive(snapshot,{asOf:now});
+  assert.equal(archived.rows[0].state,'UNUSED_AT_SNAPSHOT');
+  assert.equal(archived.rows[0].expires_at,null);
+  assert.equal(archived.rows[0].redeemable,false);
+  assert.equal(archived.rows[0].recipient_buyer_visible,false);
+});
