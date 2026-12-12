@@ -24,6 +24,14 @@ async function fixture(t) {
       CREATE TABLE ${schema}.payment_operations(id int,user_id int,status varchar(16),transaction_id int,provider_key text);
       CREATE TABLE ${schema}.payment_webhook_events(id int,payment_id uuid,gateway_type text,status text,manual_required_at timestamptz);
       CREATE TABLE ${schema}.payment_gateways(id int,web_only boolean);
+      CREATE TABLE ${schema}.promocodes(id int,code text,is_active boolean,reward_type text,reward int,
+        plan_snapshot jsonb,availability text,expires_at timestamptz,max_activations int,is_reusable boolean,
+        gift_payment_id uuid,gift_buyer_id int,gift_anonymous boolean);
+      CREATE TABLE ${schema}.promocode_activations(id int,promocode_id int,user_id int,activated_at timestamptz);
+      INSERT INTO ${schema}.promocodes VALUES
+        (971,'private-redeemable-code-fixture',true,'SUBSCRIPTION',NULL,'{"duration":0}','ALL',NULL,1,false,
+         'a9b65189-d6d2-4549-a0db-92e1a3fe1407',78701,true);
+      INSERT INTO ${schema}.promocode_activations VALUES (981,971,78702,'2026-07-12T10:11:12.123456Z');
       INSERT INTO ${schema}.users VALUES (78701,NULL,77103,'USER',false,true,'fixture-password-digest');
       INSERT INTO ${schema}.subscriptions VALUES (77103,78701,'ACTIVE','2027-01-01Z');
       INSERT INTO ${schema}.transactions VALUES
@@ -49,7 +57,7 @@ test('reads before and restored snapshots in one read-only transaction and expos
   assert.equal(outcome.result, 'rollback-critical-projection-parity-only');
   assert.deepEqual(outcome.tables.transactions, { baseline: '1', restored: '1', missing: '0', extra: '0' });
   assert.equal(calls.at(-1), 'ROLLBACK');
-  assert.doesNotMatch(calls.join('\n'), /password_hash|provider_key/);
+  assert.doesNotMatch(calls.join('\n'), /password_hash|provider_key|\bcode\b/);
   assert.doesNotMatch(JSON.stringify(outcome), /a9b65189|78701|fixture|50\.07/);
 });
 
@@ -100,4 +108,16 @@ test('CLI refuses implicit restore scope before connecting', () => {
   assert.equal(result.stdout, '');
   assert.equal(result.status, 1);
   assert.match(result.stderr, /--stopped-rollback-copy/);
+});
+
+test("rollback catches gift ownership and claim drift without reading the raw code", async t => {
+  const db = await fixture(t);
+  await db.exec("UPDATE public.promocodes SET gift_buyer_id=78703, expires_at='2027-01-02Z'");
+  await db.exec("UPDATE public.promocode_activations SET user_id=78703, activated_at='2026-07-12T10:11:12.123457Z'");
+  const result = await verifyRollbackSnapshot(db);
+  assert.deepEqual(result.blockers, ["rollback-data-diff:promocodes","rollback-data-diff:promocode_activations"]);
+  for(const name of ["promocodes","promocode_activations"]){
+    assert.deepEqual(result.tables[name],{baseline:"1",restored:"1",missing:"1",extra:"1"});
+  }
+  assert.doesNotMatch(JSON.stringify(result),/private-redeemable-code-fixture|78703/);
 });

@@ -15,6 +15,11 @@ const projections = {
   payment_operations: ['id','user_id','status','transaction_id'],
   payment_webhook_events: ['id','payment_id','gateway_type::text','status::text','manual_required_at'],
   payment_gateways: ['id','web_only'],
+  // Preserve gift ownership, reward metadata and activation lineage on rollback.
+  // Never read the redeemable code; exact backup integrity is a separate gate.
+  promocodes: ['id','is_active','reward_type::text','reward','plan_snapshot','availability::text','expires_at',
+    'max_activations','is_reusable','gift_payment_id','gift_buyer_id','gift_anonymous'],
+  promocode_activations: ['id','promocode_id','user_id','activated_at'],
 };
 const blocked = reason => ({ result: 'blocked', blockers: [reason] });
 
