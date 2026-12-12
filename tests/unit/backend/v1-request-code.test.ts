@@ -1,3 +1,4 @@
+import { createReferralAttributionValue, referralAttributionCookieName } from "@/backend/integrations/referral/referral-attribution";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { isPublicPath } from "@/shared/edge/proxy-route-policy";
@@ -7,7 +8,7 @@ import { assertRateLimit } from "@/backend/limits/rate-limit";
 
 vi.mock("@/backend/cache/redis", () => ({ redisCommand: vi.fn() }));
 vi.mock("@/backend/limits/rate-limit", () => ({ assertRateLimit: vi.fn() }));
-vi.mock("@/backend/config/env", () => ({ getEnv: () => ({ publicAppUrl: "https://app.test" }) }));
+vi.mock("@/backend/config/env", () => ({ getEnv: () => ({ publicAppUrl: "https://app.test", rateLimitIdentitySecret:"synthetic-referral-only" }) }));
 const fetchMock = vi.fn();
 function post(body = { email: "First.Last+tag@GoogleMail.com" }, headers: Record<string,string> = {}) {
   return POST(new Request("https://app.test/auth/v1/email/request-code", {
@@ -88,4 +89,38 @@ it("uses one bounded native code attempt without retry or a cookie on timeout", 
   } finally {
     timeout.mockRestore();
   }
+});
+
+
+function referralBody(){
+  return JSON.parse(fetchMock.mock.calls.at(-1)?.[1].body);
+}
+it("sends a signed unique referral only once in the stock OTP request body",async()=>{
+  vi.stubEnv("CLEAN_PAY_V1_REFERRAL_ATTRIBUTION","true");
+  fetchMock.mockResolvedValue(new Response(null,{status:204}));
+  const signed=createReferralAttributionValue("NATIVEFIXTURE");
+  const result=await post(undefined,{cookie:"other=irrelevant; "+referralAttributionCookieName+"="+signed});
+  expect(result.status).toBe(204);
+  expect(referralBody()).toEqual({email:"first.last+tag@googlemail.com",ref:"NATIVEFIXTURE"});
+  expect(fetchMock.mock.calls[0][1].headers).toEqual({"content-type":"application/json"});
+  expect(fetchMock).toHaveBeenCalledOnce();
+});
+it("never forwards stale, altered, duplicate, or disabled referral attribution",async()=>{
+  vi.stubEnv("CLEAN_PAY_V1_REFERRAL_ATTRIBUTION","true");
+  fetchMock.mockResolvedValue(new Response(null,{status:204}));
+  const signed=createReferralAttributionValue("NATIVEFIXTURE");
+  const stale=createReferralAttributionValue("NATIVEFIXTURE",new Date(Date.now()-40*24*60*60*1000));
+  const prefix=referralAttributionCookieName+"=";
+  for(const cookie of [prefix+stale,prefix+signed.replace("NATIVEFIXTURE","ALT"),prefix+signed+"; "+prefix+signed,"other="+signed]){
+    expect((await post(undefined,{cookie})).status).toBe(204);
+    expect(referralBody()).not.toHaveProperty("ref");
+  }
+  vi.stubEnv("CLEAN_PAY_V1_REFERRAL_ATTRIBUTION","");
+  expect((await post(undefined,{cookie:prefix+signed})).status).toBe(204);
+  expect(referralBody()).not.toHaveProperty("ref");
+});
+it("does not accept an unsigned referral in the public request body",async()=>{
+  vi.stubEnv("CLEAN_PAY_V1_REFERRAL_ATTRIBUTION","true");
+  expect((await post({email:"dummy@example.test",ref:"CONFLICT"} as {email:string})).status).toBe(400);
+  expect(fetchMock).not.toHaveBeenCalled();
 });

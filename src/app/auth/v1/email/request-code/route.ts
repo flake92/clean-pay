@@ -1,3 +1,4 @@
+import { readNativeReferralAttribution } from "../native-referral-attribution";
 import { createHash, randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -45,10 +46,11 @@ export async function POST(request: Request) {
     if (origin.protocol !== "https:" || origin.href !== origin.origin + "/") return reply(503);
     await assertRateLimit({ action: "v1_email_code_client", limit: 10, windowSeconds: 600 });
     await assertRateLimit({ action: "v1_email_code_mailbox", email: canonical, limit: 1, windowSeconds: 60 });
+    const ref = readNativeReferralAttribution(request);
     const response = await credentialedFetch(new URL("/api/v1/auth/email/code", origin), {
       method: "POST", headers: { "content-type": "application/json" }, cache: "no-store",
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(nativeRequestCodeTimeoutMs)]),
-      body: JSON.stringify({ email: input.email, captcha_token: input.captchaToken }),
+      body: JSON.stringify({ email: input.email, captcha_token: input.captchaToken, ...(ref ? {ref} : {}) }),
     });
     await cancelUpstreamResponseBody(response);
     if (response.status !== 204) return reply(502);
