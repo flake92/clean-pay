@@ -38,29 +38,31 @@
     "test:coverage": "node node_modules/vitest/vitest.mjs run --config config/vitest/base.mts --configLoader native --coverage",
     "pretest:coverage:frontend": "npm run prisma:generate",
     "test:coverage:frontend": "node node_modules/vitest/vitest.mjs run --config config/vitest/frontend.mts --configLoader native --coverage",
+    "test:remnashop-v1": "node --test --test-concurrency=1 scripts/remnashop-v1/*.test.mjs",
     "prisma:generate": "node scripts/prisma-generate.mjs",
     "prisma:migrate": "node node_modules/prisma/build/index.js migrate dev",
     "prisma:studio": "node node_modules/prisma/build/index.js studio"
   },
   "dependencies": {
-    "@prisma/adapter-pg": "7.9.1",
-    "@prisma/client": "7.9.1",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
     "@simplewebauthn/browser": "^13.3.0",
     "@simplewebauthn/server": "^13.3.2",
     "animejs": "4.5.0",
     "dotenv": "^17.4.2",
     "jose": "^6.2.3",
     "motion": "14.6.0",
-    "next": "16.4.2",
-    "pg": "8.23.0",
+    "next": "16.5.1",
+    "pg": "8.23.1",
     "primeflex": "^4.0.0",
     "primeicons": "^7.0.0",
     "primereact": "^10.9.8",
-    "react": "19.2.8",
-    "react-dom": "19.2.8",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "react-transition-group": "^4.4.5"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
     "@playwright/test": "1.62.1",
     "@testing-library/react": "^16.3.0",
     "@testing-library/user-event": "^14.6.1",
@@ -71,17 +73,17 @@
     "@types/react-transition-group": "^4.4.12",
     "@vitest/coverage-v8": "4.1.11",
     "eslint": "^9",
-    "eslint-config-next": "16.4.2",
+    "eslint-config-next": "16.5.1",
     "jsdom": "^29.1.1",
     "pg-connection-string": "^2.14.0",
-    "prisma": "7.9.1",
+    "prisma": "7.10.1",
     "sass": "^1.101.0",
     "typescript": "^5",
     "vitest": "4.1.11"
   },
   "overrides": {
     "@hono/node-server": "2.0.12",
-    "@prisma/config@7.9.1": {
+    "@prisma/config@7.10.1": {
       "deepmerge-ts": "8.0.2"
     },
     "fast-uri": "3.1.8",
@@ -102,10 +104,9 @@
   },
   "allowScripts": {
     "@parcel/watcher@2.6.0": true,
-    "@prisma/engines@7.9.1": true,
+    "@prisma/engines@7.10.1": true,
     "fsevents@2.3.2": false,
     "fsevents@2.3.3": true,
-    "prisma@7.9.1": true,
-    "unrs-resolver@1.12.2": true
+    "prisma@7.10.1": true
   }
 }
