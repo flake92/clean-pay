@@ -36,3 +36,12 @@ export {
 export {
   readNativeGiftMetadata,
 } from "@/backend/integrations/remnashop/native-gift-metadata-reader";
+
+export {
+  loadTelegramSession,
+  nativeTelegramActor,
+  readTelegramSessionHandle,
+  reserveTelegramProof,
+  storeTelegramSession,
+  telegramSessionCookie,
+} from "@/backend/integrations/remnashop/native-telegram-session";
