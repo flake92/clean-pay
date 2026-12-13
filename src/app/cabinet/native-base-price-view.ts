@@ -60,3 +60,21 @@ export function nativeRenewalPricePreviewEnabled(env: Readonly<Record<string, st
     && env.CLEAN_PAY_V1_RENEWAL_CATALOG === "true"
     && env.CLEAN_PAY_V1_RENEWAL_QUOTE === "true";
 }
+
+const changeQuotePreview = quotePreview.extend({
+  change_credit: plainAmount,
+  change_credit_days: z.number().int().nonnegative().safe(),
+});
+export type ChangeQuote = z.infer<typeof changeQuotePreview>;
+
+export function decodeChangeQuotePreview(raw: unknown, offeredCurrency: BaseOffer["currency"]): ChangeQuote | null {
+  const checked = changeQuotePreview.safeParse(raw);
+  return checked.success && checked.data.currency === offeredCurrency ? checked.data : null;
+}
+
+export function nativeChangePricePreviewEnabled(env: Readonly<Record<string, string | undefined>>) {
+  return env.NODE_ENV !== "production"
+    && env.CLEAN_PAY_V1_CHANGE_PRICE_PREVIEW === "true"
+    && env.CLEAN_PAY_V1_BASE_CATALOG === "true"
+    && env.CLEAN_PAY_V1_CHANGE_QUOTE === "true";
+}
