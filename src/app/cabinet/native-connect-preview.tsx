@@ -7,12 +7,14 @@ import {
 
 import { decodeNativePaymentPreview, type NativePaymentPreview } from "./native-payment-preview-view";
 
+import { decodeBaseOfferPreview, decodeBaseQuotePreview, type BaseOffer, type BaseQuote } from "./native-base-price-view";
+
 const listPath = "/auth/v1/session/subscriptions";
 const connectPath = listPath + "/connect";
 const sessionPath = "/auth/v1/session";
 const listError = "Не удалось загрузить список подписок.";
 const connectError = "Ссылка для этой подписки недоступна.";
-type RequestKind = "list" | "connect" | "history" | "logout";
+type RequestKind = "list" | "connect" | "history" | "base-catalog" | "base-quote" | "logout";
 type Operation = { controller: AbortController; kind: RequestKind };
 type Revealed = { id: number; url: string };
 
@@ -20,7 +22,7 @@ function nativeRequest(path: string, method: "POST" | "DELETE", signal: AbortSig
   return fetch(path, { method, signal, redirect: "error", cache: "no-store", credentials: "same-origin" });
 }
 
-export function NativeConnectPreview({ showPaymentPreview = false, showLimits = false }: { showPaymentPreview?: boolean; showLimits?: boolean } = {}) {
+export function NativeConnectPreview({ showPaymentPreview = false, showLimits = false, showBasePrices = false }: { showPaymentPreview?: boolean; showLimits?: boolean; showBasePrices?: boolean } = {}) {
   const operation = useRef<Operation | null>(null);
   const showing = useRef<Revealed | null>(null);
   const [listObservedAt, setListObservedAt] = useState(0);
@@ -30,6 +32,9 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLimits = 
   const [message, setMessage] = useState("");
   const [closed, setClosed] = useState(false);
   const [history, setHistory] = useState<NativePaymentPreview | null>(null);
+
+  const [baseCatalog, setBaseCatalog] = useState<ReturnType<typeof decodeBaseOfferPreview>>(null);
+  const [baseQuote, setBaseQuote] = useState<{ offer: BaseOffer; quote: BaseQuote } | null>(null);
 
   function start(kind: RequestKind) {
     operation.current?.controller.abort();
@@ -70,8 +75,9 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLimits = 
 
   useEffect(() => {
     function discardPrivateDestination() {
+      setBaseCatalog(null); setBaseQuote(null);
       setHistory(null);
-      if (operation.current?.kind === "connect" || operation.current?.kind === "history") {
+      if (operation.current?.kind === "connect" || operation.current?.kind === "history" || operation.current?.kind === "base-catalog" || operation.current?.kind === "base-quote") {
         operation.current.controller.abort();
         operation.current = null;
         setPending(null);
@@ -108,6 +114,7 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLimits = 
       if (!current(next)) return;
       if (result.status === 401) {
         setRows(null);
+        setBaseCatalog(null); setBaseQuote(null);
         setClosed(true);
       }
       if (url && document.visibilityState === "visible") {
@@ -150,6 +157,7 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLimits = 
         setRows(null);
         showing.current = null;
         setRevealed(null);
+        setBaseCatalog(null); setBaseQuote(null);
         setClosed(true);
       }
       if (safe) setHistory(safe);
@@ -161,8 +169,54 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLimits = 
     }
   }
 
+  async function loadBasePrice(offer?: BaseOffer) {
+    if (!showBasePrices || closed || pending || operation.current || document.visibilityState !== "visible") return;
+    if (offer && !baseCatalog?.offers.includes(offer)) return;
+    const kind = offer ? "base-quote" : "base-catalog";
+    const next = start(kind);
+    setPending(kind);
+    setBaseQuote(null);
+    if (!offer) setBaseCatalog(null);
+    setMessage("");
+    const failure = offer ? "Не удалось рассчитать стоимость." : "Не удалось загрузить тарифы.";
+    try {
+      const result = offer ? await fetch("/auth/v1/session/quote", {
+        method: "POST", cache: "no-store", credentials: "same-origin", redirect: "error",
+        signal: AbortSignal.any([next.controller.signal, AbortSignal.timeout(12_000)]),
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ plan_id: offer.plan_id, duration_days: offer.duration_days, currency: offer.currency }),
+      }) : await nativeRequest("/auth/v1/session/catalog", "POST",
+        AbortSignal.any([next.controller.signal, AbortSignal.timeout(12_000)]));
+      if (!current(next) || document.visibilityState !== "visible") return;
+      if (result.status === 401) {
+        setBaseCatalog(null); setRows(null); setHistory(null);
+        showing.current = null; setRevealed(null); setClosed(true);
+        return;
+      }
+      const payload: unknown = result.status === 200 ? await result.json() : null;
+      if (!current(next) || document.visibilityState !== "visible") return;
+      if (offer) {
+        const quote = decodeBaseQuotePreview(payload, offer.currency);
+        if (quote) setBaseQuote({ offer, quote });
+        else {
+          if (result.status === 404) setBaseCatalog(null);
+          setMessage(failure);
+        }
+      } else {
+        const catalog = decodeBaseOfferPreview(payload);
+        if (catalog) setBaseCatalog(catalog);
+        else setMessage(failure);
+      }
+    } catch {
+      if (current(next)) setMessage(failure);
+    } finally {
+      if (current(next)) { operation.current = null; setPending(null); }
+    }
+  }
+
   async function closeSession() {
     const next = start("logout");
+    setBaseCatalog(null); setBaseQuote(null);
     setHistory(null);
     showing.current = null; setPending("logout"); setRevealed(null); setRows(null); setClosed(true); setMessage("");
     try {
@@ -197,6 +251,21 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLimits = 
           <button type="button" onClick={()=>copy(revealed)}>Скопировать ссылку</button>
         </p> : null}
       </li>)}</ul>}
+    </section> : null}
+    {!closed && showBasePrices ? <section aria-label="Оценка стоимости нового тарифа">
+      <h2>Оценка стоимости нового тарифа</h2>
+      <p>Показывает расчёт, но не оформляет заказ и не меняет подписку.</p>
+      <button type="button" disabled={pending !== null} onClick={() => loadBasePrice()}>Показать тарифы</button>
+      {pending === "base-catalog" || pending === "base-quote" ? <p role="status">Загрузка расчёта…</p> : null}
+      {baseCatalog?.offers.length === 0 ? <p>Нет доступных вариантов.</p> : null}
+      {baseCatalog?.offers.length ? <ul>{baseCatalog.offers.map(offer => <li
+        key={offer.plan_id + "/" + offer.duration_days + "/" + offer.currency}>
+        {offer.plan} · {offer.duration_days ? offer.duration_days + " дн." : "без указанного срока"} · {offer.currency}{" "}
+        <button type="button" disabled={pending !== null} onClick={() => loadBasePrice(offer)}>Рассчитать</button>
+      </li>)}</ul> : null}
+      {baseCatalog && baseCatalog.total > baseCatalog.offers.length ? <p>Показаны только первые 40 вариантов.</p> : null}
+      {baseQuote ? <p role="status">{baseQuote.offer.plan}: {baseQuote.quote.final_price} {baseQuote.quote.currency}
+        {" "} (до скидки: {baseQuote.quote.base_price} {baseQuote.quote.currency}).</p> : null}
     </section> : null}
     {!closed && showPaymentPreview ? <section aria-label="История платежей RemnaShop">
       <h2>Платежи в RemnaShop</h2>

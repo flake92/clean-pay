@@ -21,6 +21,7 @@ import {
   getEnv, loadNativeSession, nativeOrigin, nativeSessionEnabled, readNativeSessionHandle,
 } from "@/app/_composition/remnashop-v1-runtime";
 import { NativeConnectPreview } from "./native-connect-preview";
+import { nativeBasePricePreviewEnabled } from "./native-base-price-view";
 import { nativeCabinetPreviewEnabled } from "@/shared/edge/native-cabinet-preview";
 import { connection } from "next/server";
 
@@ -116,7 +117,8 @@ async function CabinetProfile({ searchParams }: { searchParams: CabinetSearch })
 
   if (!await hasPreviewSession()) notFound();
   return <NativeConnectPreview showPaymentPreview={process.env.CLEAN_PAY_V1_PAYMENT_HISTORY === "true"}
-    showLimits={process.env.CLEAN_PAY_V1_SUBSCRIPTION_GRACE_LIMITS === "true"} />;
+    showLimits={process.env.CLEAN_PAY_V1_SUBSCRIPTION_GRACE_LIMITS === "true"}
+    showBasePrices={nativeBasePricePreviewEnabled(process.env)} />;
 }
 
 export default function CabinetPage({ searchParams }: { searchParams: CabinetSearch }) {
