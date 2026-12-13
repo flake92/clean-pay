@@ -47,7 +47,7 @@ export async function POST(request: Request) {
     if (origin.protocol !== "https:" || origin.href !== origin.origin + "/") return reply(503);
     await assertRateLimit({ action: "v1_email_code_client", limit: 10, windowSeconds: 600 });
     await assertRateLimit({ action: "v1_email_code_mailbox", email: canonical, limit: 1, windowSeconds: 60 });
-    const ref = readNativeReferralAttribution(request);
+    const ref = await readNativeReferralAttribution(request, new URL(getEnv().publicAppUrl).origin);
     const response = await credentialedFetch(new URL("/api/v1/auth/email/code", origin), {
       method: "POST", headers: { "content-type": "application/json" }, cache: "no-store",
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(nativeRequestCodeTimeoutMs)]),
