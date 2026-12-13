@@ -5,6 +5,7 @@ import {
   decodeConnectionDestination, decodeOwnedConnectionRows, selectableConnection, type ConnectionRow,
 } from "./native-connect-view";
 
+import { decodeLegacyPaymentPreview, type LegacyPaymentPreview } from "./native-legacy-payment-view";
 import { decodeNativePaymentPreview, type NativePaymentPreview } from "./native-payment-preview-view";
 
 import { decodeBaseOfferPreview, decodeBaseQuotePreview, decodeChangeQuotePreview, type BaseOffer, type BaseQuote, type ChangeQuote } from "./native-base-price-view";
@@ -17,7 +18,7 @@ const connectPath = listPath + "/connect";
 const sessionPath = "/auth/v1/session";
 const listError = "Не удалось загрузить список подписок.";
 const connectError = "Ссылка для этой подписки недоступна.";
-type RequestKind = "list" | "connect" | "history" | "base-catalog" | "base-quote" | "logout";
+type RequestKind = "list" | "connect" | "history" | "archive" | "base-catalog" | "base-quote" | "logout";
 type Operation = { controller: AbortController; kind: RequestKind };
 type Revealed = { id: number; url: string };
 
@@ -25,7 +26,7 @@ function nativeRequest(path: string, method: "POST" | "DELETE", signal: AbortSig
   return fetch(path, { method, signal, redirect: "error", cache: "no-store", credentials: "same-origin" });
 }
 
-export function NativeConnectPreview({ showPaymentPreview = false, showLimits = false, showBasePrices = false, showRenewalPrices = false, showChangePrices = false, showName = false, showReferralSummary = false }: { showPaymentPreview?: boolean; showLimits?: boolean; showBasePrices?: boolean; showRenewalPrices?: boolean; showChangePrices?: boolean; showName?: boolean; showReferralSummary?: boolean } = {}) {
+export function NativeConnectPreview({ showPaymentPreview = false, showLegacyArchive = false, showLimits = false, showBasePrices = false, showRenewalPrices = false, showChangePrices = false, showName = false, showReferralSummary = false }: { showPaymentPreview?: boolean; showLegacyArchive?: boolean; showLimits?: boolean; showBasePrices?: boolean; showRenewalPrices?: boolean; showChangePrices?: boolean; showName?: boolean; showReferralSummary?: boolean } = {}) {
   const operation = useRef<Operation | null>(null);
   const showing = useRef<Revealed | null>(null);
   const [listObservedAt, setListObservedAt] = useState(0);
@@ -35,6 +36,8 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLimits = 
   const [message, setMessage] = useState("");
   const [closed, setClosed] = useState(false);
   const [history, setHistory] = useState<NativePaymentPreview | null>(null);
+  const [archive, setArchive] = useState<LegacyPaymentPreview | null>(null);
+  const [archiveUnavailable, setArchiveUnavailable] = useState(false);
 
   const [baseCatalog, setBaseCatalog] = useState<ReturnType<typeof decodeBaseOfferPreview>>(null);
   const [baseQuote, setBaseQuote] = useState<{ offer: BaseOffer; quote: BaseQuote; renewId: number | null } | null>(null);
@@ -54,6 +57,7 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLimits = 
   }
 
   useEffect(() => {
+    setArchive(null); setArchiveUnavailable(false);
     const next = start("list");
     void (async () => {
       try {
@@ -82,8 +86,8 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLimits = 
   useEffect(() => {
     function discardPrivateDestination() {
       setBaseCatalog(null); setBaseQuote(null); setRenewalCatalog(null); setChangeCatalog(null); setChangeQuote(null);
-      setHistory(null);
-      if (operation.current?.kind === "connect" || operation.current?.kind === "history" || operation.current?.kind === "base-catalog" || operation.current?.kind === "base-quote") {
+      setHistory(null); setArchive(null); setArchiveUnavailable(false);
+      if (operation.current?.kind === "connect" || operation.current?.kind === "history" || operation.current?.kind === "archive" || operation.current?.kind === "base-catalog" || operation.current?.kind === "base-quote") {
         operation.current.controller.abort();
         operation.current = null;
         setPending(null);
@@ -121,7 +125,7 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLimits = 
       if (result.status === 401) {
         setRows(null);
         setBaseCatalog(null); setBaseQuote(null); setRenewalCatalog(null); setChangeCatalog(null); setChangeQuote(null);
-        setClosed(true);
+        setArchive(null); setArchiveUnavailable(false); setClosed(true);
       }
       if (url && document.visibilityState === "visible") {
         const destination = { id: row.id, url };
@@ -152,7 +156,7 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLimits = 
   async function loadHistory() {
     if (!showPaymentPreview || closed || pending) return;
     const next = start("history");
-    setHistory(null);
+    setHistory(null); setArchive(null); setArchiveUnavailable(false);
     setPending("history");
     setMessage("");
     try {
@@ -164,12 +168,34 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLimits = 
         showing.current = null;
         setRevealed(null);
         setBaseCatalog(null); setBaseQuote(null); setRenewalCatalog(null); setChangeCatalog(null); setChangeQuote(null);
-        setClosed(true);
+        setArchive(null); setArchiveUnavailable(false); setClosed(true);
       }
       if (safe) setHistory(safe);
       else setMessage("Не удалось загрузить платежи в RemnaShop.");
     } catch {
       if (current(next)) setMessage("Не удалось загрузить платежи в RemnaShop.");
+    } finally {
+      if (current(next)) { operation.current = null; setPending(null); }
+    }
+  }
+
+  async function loadLegacyArchive() {
+    if (!showLegacyArchive || closed || pending || operation.current || document.visibilityState !== "visible") return;
+    const next = start("archive");
+    setArchive(null); setArchiveUnavailable(false); setPending("archive");
+    try {
+      const result = await nativeRequest(sessionPath + "/legacy-transactions", "POST",
+        AbortSignal.any([next.controller.signal, AbortSignal.timeout(12_000)]));
+      const safe = result.status === 200 ? decodeLegacyPaymentPreview(await result.json()) : null;
+      if (!current(next) || document.visibilityState !== "visible") return;
+      if (result.status === 401) {
+        setRows(null); setHistory(null);
+        setBaseCatalog(null); setBaseQuote(null); setRenewalCatalog(null); setChangeCatalog(null); setChangeQuote(null);
+        showing.current = null; setRevealed(null); setClosed(true);
+      } else if (safe) setArchive(safe);
+      else setArchiveUnavailable(true);
+    } catch {
+      if (current(next) && document.visibilityState === "visible") setArchiveUnavailable(true);
     } finally {
       if (current(next)) { operation.current = null; setPending(null); }
     }
@@ -213,7 +239,7 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLimits = 
       if (!current(next) || document.visibilityState !== "visible") return;
       if (result.status === 401) {
         setBaseCatalog(null); setRenewalCatalog(null); setChangeCatalog(null); setChangeQuote(null); setRows(null); setHistory(null);
-        showing.current = null; setRevealed(null); setClosed(true);
+        showing.current = null; setRevealed(null); setArchive(null); setArchiveUnavailable(false); setClosed(true);
         return;
       }
       const payload: unknown = result.status === 200 ? await result.json() : null;
@@ -255,7 +281,7 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLimits = 
   async function closeSession() {
     const next = start("logout");
     setBaseCatalog(null); setBaseQuote(null); setRenewalCatalog(null); setChangeCatalog(null); setChangeQuote(null);
-    setHistory(null);
+    setHistory(null); setArchive(null); setArchiveUnavailable(false);
     showing.current = null; setPending("logout"); setRevealed(null); setRows(null); setClosed(true); setMessage("");
     try {
       const response = await nativeRequest(sessionPath, "DELETE", next.controller.signal);
@@ -360,6 +386,19 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLimits = 
           {history.rows.map(row => <li key={row.id}>{row.purchase}: {row.amount} {row.currency} ({row.status}){row.date ? " · " + row.date : ""}</li>)}
         </ul>}
         {history.total > history.rows.length ? <p>Показано {history.rows.length} из {history.total}.</p> : null}
+      </> : null}
+    </section> : null}
+    {!closed && showLegacyArchive ? <section aria-label="Архив платежей до миграции">
+      <h2>Платежи до миграции</h2>
+      <p>Архив старой версии, только для просмотра.</p>
+      <button type="button" disabled={pending !== null} onClick={loadLegacyArchive}>Показать архив</button>
+      {pending === "archive" ? <p role="status">Загрузка архива…</p> : null}
+      {archiveUnavailable ? <p role="status">Архив недоступен.</p> : null}
+      {archive ? <>
+        {archive.items.length === 0 ? <p>В архиве нет платежей.</p> : <ul>
+          {archive.items.map((row, index) => <li key={index}>{row.amount} {row.currency} · {row.kind} · {row.status} · {row.createdAt.slice(0, 10)}</li>)}
+        </ul>}
+        {!archive.complete ? <p>Показаны только первые 20 записей.</p> : null}
       </> : null}
     </section> : null}
   </main>;
