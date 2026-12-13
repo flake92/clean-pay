@@ -19,9 +19,10 @@ const inputSchema = z.object({
   captchaToken: z.string().min(1).max(4096).optional(),
 }).strict();
 
-// A measured RemnaShop v1.1.1 fixture code request took 5.57 seconds.
-// Bound the single attempt without retrying possible email side effects.
-const nativeRequestCodeTimeoutMs = 10_000;
+// Cold stock RemnaShop 1.1.1 callbacks on the isolated stand have completed
+// between 4.1s and 13.4s. Keep this single upstream attempt below the browser's
+// 18s request-code budget; never retry an ambiguous send.
+const nativeRequestCodeTimeoutMs = 15_000;
 
 function reply(status: number) {
   return new NextResponse(null, { status, headers: { "cache-control": "no-store" } });

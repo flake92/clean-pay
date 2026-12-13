@@ -81,7 +81,7 @@ it("uses one bounded native code attempt without retry or a cookie on timeout", 
   try {
     fetchMock.mockRejectedValue(new DOMException("native fixture timed out", "TimeoutError"));
     const result = await post();
-    expect(timeout).toHaveBeenCalledWith(10_000);
+    expect(timeout).toHaveBeenCalledWith(15_000);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(result.status).toBe(503);
     expect(result.headers.has("set-cookie")).toBe(false);
