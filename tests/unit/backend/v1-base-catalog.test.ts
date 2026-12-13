@@ -74,13 +74,26 @@ it("reads only the base catalog using the saved bearer and projects exact curren
   expect(init.body).toBeUndefined();
 });
 
+it("accepts a zero-byte browser POST even with an empty body stream", async () => {
+  const saved = (await createNativeSession(origin, fixture, 30))!;
+  const request = new Request("https://app.test/auth/v1/session/catalog", {
+    method: "POST",
+    headers: { origin: "https://app.test", cookie: "__Host-cleanpay-v1-session=" + saved.handle },
+    body: "",
+  });
+  expect(request.body).not.toBeNull();
+  transport.mockResolvedValueOnce(Response.json(valid));
+  expect((await list(request)).status).toBe(200);
+  expect(transport).toHaveBeenCalledTimes(1);
+});
+
 it("refuses selectors or a body before loading a session",async()=>{
   const saved=(await createNativeSession(origin,fixture,30))!;
   vi.mocked(redisCommand).mockClear();
   for(const query of ["?plan_code=fixture","?renew_subscription_id=31","?user_id=12","?page=2"]){
     expect((await invoke(saved.handle,query)).status).toBe(400);
   }
-  expect((await invoke(saved.handle,"","https://app.test","{}")).status).toBe(400);
+  for (const body of ["{}", " "]) expect((await invoke(saved.handle, "", "https://app.test", body)).status).toBe(400);
   expect(redisCommand).not.toHaveBeenCalled();
   expect(transport).not.toHaveBeenCalled();
 });

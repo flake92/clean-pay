@@ -22,7 +22,14 @@ export async function POST(request: Request) {
   if (!validateRequestSource({ headers: request.headers, trustedAppUrl: getEnv().publicAppUrl }).ok) return reply(403);
   const handle = readNativeSessionHandle(request);
   if (!handle) return reply(401);
-  if (new URL(request.url).search || request.body !== null) return reply(400);
+  if (new URL(request.url).search) return reply(400);
+  // A bodyless browser POST can reach App Router as an empty stream.
+  // Keep the zero-byte limit: stream framing is not request payload.
+  if (request.body !== null) {
+    try {
+      await readBoundedResponseText(new Response(request.body, { headers: request.headers }), { maxBytes: 0 });
+    } catch { return reply(400); }
+  }
   try {
     const origin = nativeOrigin();
     const session = await loadNativeSession(origin, handle);
