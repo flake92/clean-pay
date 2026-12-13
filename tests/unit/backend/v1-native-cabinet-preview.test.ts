@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { decodeNativePaymentPreview } from "@/app/cabinet/native-payment-preview-view";
 import { NativeConnectPreview } from "@/app/cabinet/native-connect-preview";
 import {
   decodeConnectionDestination, decodeOwnedConnectionRows, selectableConnection,
@@ -63,4 +64,24 @@ it("states that password changes are unavailable in the native-only preview with
   expect(view).toContain("Смена пароля в этом кабинете недоступна.");
   expect(view).toContain("Тестовый режим подключения подписки.");
   expect(view).not.toMatch(/type="password"|\/auth\/change-password|\/profile/);
+});
+
+it("shows only explicitly enabled native payments in the preview and labels missing legacy history", () => {
+  const ordinary = renderToStaticMarkup(createElement(NativeConnectPreview));
+  const preview = renderToStaticMarkup(createElement<{showPaymentPreview?: boolean}>(NativeConnectPreview, {showPaymentPreview:true}));
+  expect(ordinary).not.toContain("Показать платежи");
+  expect(preview).toContain("Показать платежи");
+  expect(preview).toContain("Платежи из старой версии здесь не показаны.");
+  expect(preview).not.toMatch(/provider_id|payment_url|вернуть деньги|повторить оплату/u);
+});
+
+it("accepts only a complete bounded first page and never retains provider or archive identity fields", () => {
+  const item = {id: 14, status:"PAID", final_price:"300.00", currency:"RUB", purchase_type:"RENEW", created_at:"2026-01-02T03:04:05Z"};
+  const page = {page:1,page_size:20,total:1,items:[{...item, provider_id:"opaque", url:"hidden"}]};
+  expect(decodeNativePaymentPreview(page)).toEqual({total:1,rows:[{id:14,status:"Оплачен",amount:"300.00",
+    currency:"RUB",purchase:"Продление",date:"2026-01-02"}]});
+  expect(decodeNativePaymentPreview({...page,total:0,items:[]})).toEqual({total:0, rows:[]});
+  for (const bad of [{...page,total:2},{...page,page:2},{...page,total:2,items:[item,item]},
+    {...page,items:[{...item,status:"__proto__"}]},{...page,items:[{...item,final_price:"1+2"}]}])
+    expect(decodeNativePaymentPreview(bad)).toBeNull();
 });

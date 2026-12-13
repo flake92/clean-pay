@@ -5,12 +5,14 @@ import {
   decodeConnectionDestination, decodeOwnedConnectionRows, selectableConnection, type ConnectionRow,
 } from "./native-connect-view";
 
+import { decodeNativePaymentPreview, type NativePaymentPreview } from "./native-payment-preview-view";
+
 const listPath = "/auth/v1/session/subscriptions";
 const connectPath = listPath + "/connect";
 const sessionPath = "/auth/v1/session";
 const listError = "Не удалось загрузить список подписок.";
 const connectError = "Ссылка для этой подписки недоступна.";
-type RequestKind = "list" | "connect" | "logout";
+type RequestKind = "list" | "connect" | "history" | "logout";
 type Operation = { controller: AbortController; kind: RequestKind };
 type Revealed = { id: number; url: string };
 
@@ -18,7 +20,7 @@ function nativeRequest(path: string, method: "POST" | "DELETE", signal: AbortSig
   return fetch(path, { method, signal, redirect: "error", cache: "no-store", credentials: "same-origin" });
 }
 
-export function NativeConnectPreview() {
+export function NativeConnectPreview({ showPaymentPreview = false }: { showPaymentPreview?: boolean } = {}) {
   const operation = useRef<Operation | null>(null);
   const showing = useRef<Revealed | null>(null);
   const [listObservedAt, setListObservedAt] = useState(0);
@@ -27,6 +29,7 @@ export function NativeConnectPreview() {
   const [pending, setPending] = useState<RequestKind | null>("list");
   const [message, setMessage] = useState("");
   const [closed, setClosed] = useState(false);
+  const [history, setHistory] = useState<NativePaymentPreview | null>(null);
 
   function start(kind: RequestKind) {
     operation.current?.controller.abort();
@@ -67,7 +70,8 @@ export function NativeConnectPreview() {
 
   useEffect(() => {
     function discardPrivateDestination() {
-      if (operation.current?.kind === "connect") {
+      setHistory(null);
+      if (operation.current?.kind === "connect" || operation.current?.kind === "history") {
         operation.current.controller.abort();
         operation.current = null;
         setPending(null);
@@ -132,8 +136,34 @@ export function NativeConnectPreview() {
     }
   }
 
+  async function loadHistory() {
+    if (!showPaymentPreview || closed || pending) return;
+    const next = start("history");
+    setHistory(null);
+    setPending("history");
+    setMessage("");
+    try {
+      const result = await nativeRequest("/auth/v1/session/transactions?page=1&page_size=20", "POST", next.controller.signal);
+      const safe = result.ok ? decodeNativePaymentPreview(await result.json()) : null;
+      if (!current(next) || document.visibilityState !== "visible") return;
+      if (result.status === 401) {
+        setRows(null);
+        showing.current = null;
+        setRevealed(null);
+        setClosed(true);
+      }
+      if (safe) setHistory(safe);
+      else setMessage("Не удалось загрузить платежи в RemnaShop.");
+    } catch {
+      if (current(next)) setMessage("Не удалось загрузить платежи в RemnaShop.");
+    } finally {
+      if (current(next)) { operation.current = null; setPending(null); }
+    }
+  }
+
   async function closeSession() {
     const next = start("logout");
+    setHistory(null);
     showing.current = null; setPending("logout"); setRevealed(null); setRows(null); setClosed(true); setMessage("");
     try {
       const response = await nativeRequest(sessionPath, "DELETE", next.controller.signal);
@@ -164,6 +194,18 @@ export function NativeConnectPreview() {
           <button type="button" onClick={()=>copy(revealed)}>Скопировать ссылку</button>
         </p> : null}
       </li>)}</ul>}
+    </section> : null}
+    {!closed && showPaymentPreview ? <section aria-label="История платежей RemnaShop">
+      <h2>Платежи в RemnaShop</h2>
+      <p>Платежи из старой версии здесь не показаны.</p>
+      <button type="button" disabled={pending !== null} onClick={loadHistory}>Показать платежи</button>
+      {pending === "history" ? <p role="status">Загрузка платежей…</p> : null}
+      {history ? <>
+        {history.rows.length === 0 ? <p>В RemnaShop пока нет платежей.</p> : <ul>
+          {history.rows.map(row => <li key={row.id}>{row.purchase}: {row.amount} {row.currency} ({row.status}){row.date ? " · " + row.date : ""}</li>)}
+        </ul>}
+        {history.total > history.rows.length ? <p>Показано {history.rows.length} из {history.total}.</p> : null}
+      </> : null}
     </section> : null}
   </main>;
 }

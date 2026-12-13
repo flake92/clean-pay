@@ -115,7 +115,7 @@ async function CabinetProfile({ searchParams }: { searchParams: CabinetSearch })
     || process.env.CLEAN_PAY_V1_SUBSCRIPTION_CONNECT !== "true") notFound();
 
   if (!await hasPreviewSession()) notFound();
-  return <NativeConnectPreview />;
+  return <NativeConnectPreview showPaymentPreview={process.env.CLEAN_PAY_V1_PAYMENT_HISTORY === "true"} />;
 }
 
 export default function CabinetPage({ searchParams }: { searchParams: CabinetSearch }) {
