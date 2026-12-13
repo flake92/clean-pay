@@ -26,6 +26,15 @@ const subscriptionList = z.object({
 }).refine(value => value.total === value.items.length
   && new Set(value.items.map(s => s.id)).size === value.items.length);
 
+const effectiveLimit = z.number().int().min(0).max(2147483647);
+const entitlementList = subscriptionList.safeExtend({
+  items: z.array(item.extend({
+    grace_until: z.string().max(40).datetime({ offset: true }).nullable(),
+    effective_traffic_limit: effectiveLimit,
+    effective_device_limit: effectiveLimit,
+  })).max(100),
+});
+
 const reply = (status: number) => new NextResponse(null, { status, headers: secureHeaders });
 
 // New path only: deliberately no legacy "current" selection, device write,
@@ -49,7 +58,8 @@ export async function POST(request: Request) {
     }
     let decoded;
     try {
-      decoded = subscriptionList.safeParse(JSON.parse(await readBoundedResponseText(upstream, { maxBytes: 65536 })));
+      const schema = process.env.CLEAN_PAY_V1_SUBSCRIPTION_GRACE_LIMITS === "true" ? entitlementList : subscriptionList;
+      decoded = schema.safeParse(JSON.parse(await readBoundedResponseText(upstream, { maxBytes: 65536 })));
     } catch { return reply(502); }
     if (!decoded.success) return reply(502);
     const after = await loadNativeSession(origin, handle);

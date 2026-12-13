@@ -99,3 +99,43 @@ it("discards the list when the local session is removed during upstream work",as
   expect(result.status).toBe(401);
   expect(await result.text()).toBe("");
 });
+
+const graceItem = { ...a, grace_until:"2027-01-06T13:14:15Z", effective_traffic_limit:25, effective_device_limit:2 };
+const noGraceItem = { ...b, grace_until:null, effective_traffic_limit:0, effective_device_limit:0 };
+
+it("keeps the existing native list unchanged until the separate owned entitlement projection is enabled",async()=>{
+  const saved=(await createNativeSession(origin,fixture,30))!;
+  transport.mockResolvedValueOnce(Response.json({items:[graceItem,noGraceItem],total:2}));
+  expect(await (await invoke(saved.handle)).json()).toEqual({items:[a,b],total:2});
+});
+
+it("projects only pinned grace and effective limits for the owned native list; no secrets or write",async()=>{
+  vi.stubEnv("CLEAN_PAY_V1_SUBSCRIPTION_GRACE_LIMITS","true");
+  const saved=(await createNativeSession(origin,fixture,30))!;
+  transport.mockResolvedValueOnce(Response.json({items:[{...graceItem,addon_entitlements:[{id:17}],
+    url:"https://private.test/link",connect_signature:"private-fixture",external_squad:"fixture-id"},noGraceItem],total:2}));
+  const r=await invoke(saved.handle);
+  expect(r.status).toBe(200);
+  expect(r.headers.get("cache-control")).toBe("no-store");
+  expect(await r.json()).toEqual({items:[graceItem,noGraceItem],total:2});
+  const [url,init]=transport.mock.calls[0];
+  expect(String(url)).toBe("https://upstream.test/api/v1/subscriptions/me");
+  expect(init.method).toBe("GET");
+  expect(init.body).toBeUndefined();
+});
+
+it("rejects malformed or incomplete pinned entitlement data and still checks native session after read",async()=>{
+  vi.stubEnv("CLEAN_PAY_V1_SUBSCRIPTION_GRACE_LIMITS","true");
+  const saved=(await createNativeSession(origin,fixture,30))!;
+  for(const payload of [{items:[graceItem],total:2},{items:[graceItem,graceItem],total:2},
+    {items:[a],total:1},{items:[{...graceItem,grace_until:"yesterday"}],total:1},
+    {items:[{...graceItem,effective_device_limit:-1}],total:1},{items:[{...graceItem,effective_traffic_limit:2147483648}],total:1}]){
+    transport.mockResolvedValueOnce(Response.json(payload));
+    expect((await invoke(saved.handle)).status).toBe(502);
+  }
+  transport.mockImplementationOnce(async()=>{
+    await loadNativeSession(origin,saved.handle,true);
+    return Response.json({items:[graceItem],total:1});
+  });
+  expect((await invoke(saved.handle)).status).toBe(401);
+});
