@@ -3,6 +3,12 @@ import { readBoundedJsonFromUnknown } from "../../src/backend/integrations/http/
 import { projectHistoryReadRehearsal } from "./project-history-read-rehearsal.mjs";
 
 type Session = { userId: number; accessToken: string };
+const evidenceStamp = z.object({
+  generation: z.number().int().positive().safe(),
+  archiveSha256: z.string().regex(/^[0-9a-f]{64}$/u),
+  importSha256: z.string().regex(/^[0-9a-f]{64}$/u),
+}).strict();
+type EvidenceStamp = z.infer<typeof evidenceStamp>;
 type Dependencies = {
   authorize(request: Request): Promise<Session | null>;
   isCurrent(request: Request, session: Session): Promise<boolean>;
@@ -11,6 +17,9 @@ type Dependencies = {
   nativeHistory(request: Request): Promise<Response>;
   // Authorized frozen evidence and rows. No caller-supplied mapping or account.
   readArchive(session: Session): Promise<unknown>;
+  // One trusted freshness verdict for both session and archive at release; the
+  // caller cannot supply this check or substitute a cached archive response.
+  authorizeRelease(request: Request, session: Session, stamp: EvidenceStamp): Promise<"current" | "session-closed" | "archive-stale">;
 };
 const id = z.number().int().positive().safe();
 const nativeRow = z.object({
@@ -23,6 +32,7 @@ const archive = z.object({
     id, ownerId:id, status:z.string(), kind:z.string(), currency:z.string(), total:z.string(), createdAt:z.iso.datetime(),
   })).max(50),
   complete:z.boolean(),
+  evidence: evidenceStamp,
 });
 const response = (status: number, body: object) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
@@ -52,6 +62,10 @@ export async function nativeHistoryHttpRehearsal(request: Request, deps: Depende
         currency:x.currency,total:x.final_price,createdAt:x.created_at})),
     });
     if (projected.status !== "read-only") return response(503,{ outcome:"unavailable" });
+    // Old evidence can become invalid even while the native session remains active.
+    const release = await deps.authorizeRelease(request, session, old.evidence);
+    if (release === "session-closed") return response(401,{ outcome:"not_authenticated" });
+    if (release !== "current") return response(503,{ outcome:"unavailable" });
     return response(200,{
       ...projected,
       complete:old.complete&&native.total===native.items.length&&old.rows.length+native.items.length<=20,

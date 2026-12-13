@@ -4,12 +4,14 @@ const url="https://cleanpay.test/auth/v1/session/transactions";
 const request=(suffix="",init:RequestInit={method:"POST"})=>new Request(url+suffix,init);
 const instant="2026-12-12T15:00:00.1Z";
 const stock={items:[{id:1,status:"PAID",purchase_type:"RENEW",currency:"USD",final_price:"4.50",created_at:instant,provider:"secret"}],page:1,page_size:20,total:1};
-const old={owners:[{nativeId:3,legacyId:9}],rows:[{id:1,ownerId:9,status:"REFUNDED",kind:"NEW",currency:"USD",total:"4",createdAt:instant,paymentRef:"secret"}],complete:true};
+const evidence={generation:7,archiveSha256:"a".repeat(64),importSha256:"b".repeat(64)};
+const old={evidence,owners:[{nativeId:3,legacyId:9}],rows:[{id:1,ownerId:9,status:"REFUNDED",kind:"NEW",currency:"USD",total:"4",createdAt:instant,paymentRef:"secret"}],complete:true};
 function deps(){
  return {authorize:vi.fn<()=>Promise<{userId:number;accessToken:string}|null>>().mockResolvedValue({userId:3,accessToken:"fixture"}),
   isCurrent:vi.fn<()=>Promise<boolean>>().mockResolvedValue(true),validateSource:vi.fn(()=>true),
   nativeHistory:vi.fn<()=>Promise<Response>>().mockImplementation(async()=>Response.json(stock)),
-  readArchive:vi.fn<()=>Promise<unknown>>().mockResolvedValue(old)};
+  readArchive:vi.fn<()=>Promise<unknown>>().mockResolvedValue(old),
+  authorizeRelease:vi.fn<()=>Promise<"current" | "session-closed" | "archive-stale">>().mockResolvedValue("current")};
 }
 afterEach(()=>vi.unstubAllEnvs());
 describe("test-only authenticated history",()=>{
@@ -26,6 +28,7 @@ describe("test-only authenticated history",()=>{
   const response=await nativeHistoryHttpRehearsal(original,d);
   expect(response.status).toBe(200);
   expect(d.nativeHistory).toHaveBeenCalledWith(original);
+  expect(d.authorizeRelease).toHaveBeenCalledWith(expect.any(Request),{userId:3,accessToken:"fixture"},evidence);
   const x=await response.json();
   expect(x.items.map((row:{key:string;status:string})=>[row.key,row.status])).toEqual([["legacy:1","REFUNDED"],["native:1","PAID"]]);
   expect(x.complete).toBe(true);
@@ -54,5 +57,30 @@ describe("test-only authenticated history",()=>{
   expect((await (await nativeHistoryHttpRehearsal(request(),d)).json()).complete).toBe(false);
   d.nativeHistory.mockResolvedValueOnce(Response.json({...stock,total:2}));
   expect((await nativeHistoryHttpRehearsal(request(),d)).status).toBe(503);
+ });
+ it("discards already read rows when archive approval is revoked while the read is open",async()=>{
+  const d=deps();
+  let deliver!: (snapshot: unknown)=>void;
+  let entered!: ()=>void;
+  const started=new Promise<void>(resolve=>{entered=resolve;});
+  let allowed=true;
+  d.readArchive.mockImplementationOnce(()=>new Promise(resolve=>{deliver=resolve;entered();}));
+  d.authorizeRelease.mockImplementation(async()=>allowed ? "current" : "archive-stale");
+  const pending=nativeHistoryHttpRehearsal(request(),d);
+  await started;
+  allowed=false;
+  deliver(old);
+  const response=await pending;
+  expect(response.status).toBe(503);
+  expect(await response.json()).toEqual({outcome:"unavailable"});
+  expect(d.authorizeRelease).toHaveBeenCalledWith(expect.any(Request),{userId:3,accessToken:"fixture"},evidence);
+ });
+ it("does not serialize evidence metadata or release rows after a concurrent native logout",async()=>{
+  const d=deps();
+  expect(await (await nativeHistoryHttpRehearsal(request(),d)).text()).not.toMatch(/archiveSha256|importSha256|generation/u);
+  d.authorizeRelease.mockResolvedValueOnce("session-closed");
+  const response=await nativeHistoryHttpRehearsal(request(),d);
+  expect(response.status).toBe(401);
+  expect(await response.json()).toEqual({outcome:"not_authenticated"});
  });
 });
