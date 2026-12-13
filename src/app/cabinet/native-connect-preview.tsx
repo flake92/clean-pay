@@ -22,7 +22,7 @@ function nativeRequest(path: string, method: "POST" | "DELETE", signal: AbortSig
   return fetch(path, { method, signal, redirect: "error", cache: "no-store", credentials: "same-origin" });
 }
 
-export function NativeConnectPreview({ showPaymentPreview = false, showLimits = false, showBasePrices = false }: { showPaymentPreview?: boolean; showLimits?: boolean; showBasePrices?: boolean } = {}) {
+export function NativeConnectPreview({ showPaymentPreview = false, showLimits = false, showBasePrices = false, showRenewalPrices = false }: { showPaymentPreview?: boolean; showLimits?: boolean; showBasePrices?: boolean; showRenewalPrices?: boolean } = {}) {
   const operation = useRef<Operation | null>(null);
   const showing = useRef<Revealed | null>(null);
   const [listObservedAt, setListObservedAt] = useState(0);
@@ -34,7 +34,8 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLimits = 
   const [history, setHistory] = useState<NativePaymentPreview | null>(null);
 
   const [baseCatalog, setBaseCatalog] = useState<ReturnType<typeof decodeBaseOfferPreview>>(null);
-  const [baseQuote, setBaseQuote] = useState<{ offer: BaseOffer; quote: BaseQuote } | null>(null);
+  const [baseQuote, setBaseQuote] = useState<{ offer: BaseOffer; quote: BaseQuote; renewId: number | null } | null>(null);
+  const [renewalCatalog, setRenewalCatalog] = useState<{ renewId: number; catalog: NonNullable<ReturnType<typeof decodeBaseOfferPreview>> } | null>(null);
 
   function start(kind: RequestKind) {
     operation.current?.controller.abort();
@@ -75,7 +76,7 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLimits = 
 
   useEffect(() => {
     function discardPrivateDestination() {
-      setBaseCatalog(null); setBaseQuote(null);
+      setBaseCatalog(null); setBaseQuote(null); setRenewalCatalog(null);
       setHistory(null);
       if (operation.current?.kind === "connect" || operation.current?.kind === "history" || operation.current?.kind === "base-catalog" || operation.current?.kind === "base-quote") {
         operation.current.controller.abort();
@@ -114,7 +115,7 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLimits = 
       if (!current(next)) return;
       if (result.status === 401) {
         setRows(null);
-        setBaseCatalog(null); setBaseQuote(null);
+        setBaseCatalog(null); setBaseQuote(null); setRenewalCatalog(null);
         setClosed(true);
       }
       if (url && document.visibilityState === "visible") {
@@ -157,7 +158,7 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLimits = 
         setRows(null);
         showing.current = null;
         setRevealed(null);
-        setBaseCatalog(null); setBaseQuote(null);
+        setBaseCatalog(null); setBaseQuote(null); setRenewalCatalog(null);
         setClosed(true);
       }
       if (safe) setHistory(safe);
@@ -169,27 +170,39 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLimits = 
     }
   }
 
-  async function loadBasePrice(offer?: BaseOffer) {
-    if (!showBasePrices || closed || pending || operation.current || document.visibilityState !== "visible") return;
-    if (offer && !baseCatalog?.offers.includes(offer)) return;
+  async function loadBasePrice(offer?: BaseOffer, renewId: number | null = null) {
+    const renewing = renewId !== null;
+    if (!(renewing ? showRenewalPrices : showBasePrices) || closed || pending || operation.current
+      || document.visibilityState !== "visible") return;
+    if (renewing && (!Number.isSafeInteger(renewId) || renewId < 1 || renewId > 2147483647
+      || !rows?.some(row => row.id === renewId))) return;
+    const available = renewing ? (renewalCatalog?.renewId === renewId ? renewalCatalog.catalog : null) : baseCatalog;
+    if (offer && !available?.offers.includes(offer)) return;
     const kind = offer ? "base-quote" : "base-catalog";
     const next = start(kind);
     setPending(kind);
     setBaseQuote(null);
-    if (!offer) setBaseCatalog(null);
+    if (!offer) {
+      if (renewing) setRenewalCatalog(null);
+      else setBaseCatalog(null);
+    }
     setMessage("");
     const failure = offer ? "Не удалось рассчитать стоимость." : "Не удалось загрузить тарифы.";
+    const signal = AbortSignal.any([next.controller.signal, AbortSignal.timeout(12_000)]);
+    const postJson = (path: string, value: object) => fetch(path, {
+      method: "POST", cache: "no-store", credentials: "same-origin", redirect: "error", signal,
+      headers: { "content-type": "application/json" }, body: JSON.stringify(value),
+    });
     try {
-      const result = offer ? await fetch("/auth/v1/session/quote", {
-        method: "POST", cache: "no-store", credentials: "same-origin", redirect: "error",
-        signal: AbortSignal.any([next.controller.signal, AbortSignal.timeout(12_000)]),
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ plan_id: offer.plan_id, duration_days: offer.duration_days, currency: offer.currency }),
-      }) : await nativeRequest("/auth/v1/session/catalog", "POST",
-        AbortSignal.any([next.controller.signal, AbortSignal.timeout(12_000)]));
+      const result = offer ? await postJson(
+        renewing ? "/auth/v1/session/subscriptions/quote" : "/auth/v1/session/quote",
+        { plan_id: offer.plan_id, duration_days: offer.duration_days, currency: offer.currency,
+          ...(renewing ? { renew_subscription_id: renewId } : {}) },
+      ) : renewing ? await postJson("/auth/v1/session/subscriptions/renewal-catalog", { subscription_id: renewId })
+        : await nativeRequest("/auth/v1/session/catalog", "POST", signal);
       if (!current(next) || document.visibilityState !== "visible") return;
       if (result.status === 401) {
-        setBaseCatalog(null); setRows(null); setHistory(null);
+        setBaseCatalog(null); setRenewalCatalog(null); setRows(null); setHistory(null);
         showing.current = null; setRevealed(null); setClosed(true);
         return;
       }
@@ -197,15 +210,22 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLimits = 
       if (!current(next) || document.visibilityState !== "visible") return;
       if (offer) {
         const quote = decodeBaseQuotePreview(payload, offer.currency);
-        if (quote) setBaseQuote({ offer, quote });
+        if (quote) setBaseQuote({ offer, quote, renewId });
         else {
-          if (result.status === 404) setBaseCatalog(null);
+          if (result.status === 404) {
+            if (renewing) setRenewalCatalog(null);
+            else setBaseCatalog(null);
+          }
           setMessage(failure);
         }
       } else {
-        const catalog = decodeBaseOfferPreview(payload);
-        if (catalog) setBaseCatalog(catalog);
-        else setMessage(failure);
+        const scopeOk = !renewing || (typeof payload === "object" && payload !== null
+          && "subscription_id" in payload && payload.subscription_id === renewId);
+        const catalog = scopeOk ? decodeBaseOfferPreview(payload) : null;
+        if (catalog) {
+          if (renewing) setRenewalCatalog({ renewId, catalog });
+          else setBaseCatalog(catalog);
+        } else setMessage(failure);
       }
     } catch {
       if (current(next)) setMessage(failure);
@@ -216,7 +236,7 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLimits = 
 
   async function closeSession() {
     const next = start("logout");
-    setBaseCatalog(null); setBaseQuote(null);
+    setBaseCatalog(null); setBaseQuote(null); setRenewalCatalog(null);
     setHistory(null);
     showing.current = null; setPending("logout"); setRevealed(null); setRows(null); setClosed(true); setMessage("");
     try {
@@ -264,7 +284,28 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLimits = 
         <button type="button" disabled={pending !== null} onClick={() => loadBasePrice(offer)}>Рассчитать</button>
       </li>)}</ul> : null}
       {baseCatalog && baseCatalog.total > baseCatalog.offers.length ? <p>Показаны только первые 40 вариантов.</p> : null}
-      {baseQuote ? <p role="status">{baseQuote.offer.plan}: {baseQuote.quote.final_price} {baseQuote.quote.currency}
+      {baseQuote?.renewId === null ? <p role="status">{baseQuote.offer.plan}: {baseQuote.quote.final_price} {baseQuote.quote.currency}
+        {" "} (до скидки: {baseQuote.quote.base_price} {baseQuote.quote.currency}).</p> : null}
+    </section> : null}
+    {!closed && showRenewalPrices && rows?.some(row => row.id <= 2147483647) ? <section aria-label="Оценка стоимости продления">
+      <h2>Оценка стоимости продления</h2>
+      <p>Показывает сумму для выбранной подписки. Срок и условия подписки не меняются.</p>
+      <ul>{rows.filter(row => row.id <= 2147483647).map(row => <li key={row.id}>
+        Подписка №{row.id}{" "}
+        <button type="button" disabled={pending !== null} onClick={() => loadBasePrice(undefined, row.id)}
+          aria-label={"Варианты продления подписки №" + row.id}>Варианты продления</button>
+      </li>)}</ul>
+      {renewalCatalog ? <>
+        <h3>Варианты для подписки №{renewalCatalog.renewId}</h3>
+        {renewalCatalog.catalog.offers.length === 0 ? <p>Нет доступных вариантов продления.</p> : <ul>
+          {renewalCatalog.catalog.offers.map(offer => <li key={offer.plan_id + "/" + offer.duration_days + "/" + offer.currency}>
+            {offer.plan} · {offer.duration_days ? offer.duration_days + " дн." : "без указанного срока"} · {offer.currency}{" "}
+            <button type="button" disabled={pending !== null} onClick={() => loadBasePrice(offer, renewalCatalog.renewId)}>Рассчитать продление</button>
+          </li>)}
+        </ul>}
+        {renewalCatalog.catalog.total > renewalCatalog.catalog.offers.length ? <p>Показаны только первые 40 вариантов.</p> : null}
+      </> : null}
+      {baseQuote && baseQuote.renewId !== null ? <p role="status">Продление подписки №{baseQuote.renewId}: {baseQuote.quote.final_price} {baseQuote.quote.currency}
         {" "} (до скидки: {baseQuote.quote.base_price} {baseQuote.quote.currency}).</p> : null}
     </section> : null}
     {!closed && showPaymentPreview ? <section aria-label="История платежей RemnaShop">

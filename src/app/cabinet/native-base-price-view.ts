@@ -53,3 +53,10 @@ export function decodeBaseQuotePreview(raw: unknown, offeredCurrency: BaseOffer[
   const checked = quotePreview.safeParse(raw);
   return checked.success && checked.data.currency === offeredCurrency ? checked.data : null;
 }
+
+export function nativeRenewalPricePreviewEnabled(env: Readonly<Record<string, string | undefined>>) {
+  return env.NODE_ENV !== "production"
+    && env.CLEAN_PAY_V1_RENEWAL_PRICE_PREVIEW === "true"
+    && env.CLEAN_PAY_V1_RENEWAL_CATALOG === "true"
+    && env.CLEAN_PAY_V1_RENEWAL_QUOTE === "true";
+}
