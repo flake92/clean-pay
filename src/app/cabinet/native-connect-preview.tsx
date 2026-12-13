@@ -9,6 +9,8 @@ import { decodeNativePaymentPreview, type NativePaymentPreview } from "./native-
 
 import { decodeBaseOfferPreview, decodeBaseQuotePreview, decodeChangeQuotePreview, type BaseOffer, type BaseQuote, type ChangeQuote } from "./native-base-price-view";
 
+import { NativeNamePreview } from "./native-name-preview";
+
 const listPath = "/auth/v1/session/subscriptions";
 const connectPath = listPath + "/connect";
 const sessionPath = "/auth/v1/session";
@@ -22,7 +24,7 @@ function nativeRequest(path: string, method: "POST" | "DELETE", signal: AbortSig
   return fetch(path, { method, signal, redirect: "error", cache: "no-store", credentials: "same-origin" });
 }
 
-export function NativeConnectPreview({ showPaymentPreview = false, showLimits = false, showBasePrices = false, showRenewalPrices = false, showChangePrices = false }: { showPaymentPreview?: boolean; showLimits?: boolean; showBasePrices?: boolean; showRenewalPrices?: boolean; showChangePrices?: boolean } = {}) {
+export function NativeConnectPreview({ showPaymentPreview = false, showLimits = false, showBasePrices = false, showRenewalPrices = false, showChangePrices = false, showName = false }: { showPaymentPreview?: boolean; showLimits?: boolean; showBasePrices?: boolean; showRenewalPrices?: boolean; showChangePrices?: boolean; showName?: boolean } = {}) {
   const operation = useRef<Operation | null>(null);
   const showing = useRef<Revealed | null>(null);
   const [listObservedAt, setListObservedAt] = useState(0);
@@ -269,6 +271,7 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLimits = 
     <h1>Личный кабинет</h1>
     <p>Тестовый режим подключения подписки.</p>
     <p>Смена пароля в этом кабинете недоступна.</p>
+    {!closed && showName ? <NativeNamePreview /> : null}
     {showLimits ? <p>Докупка трафика и устройств в этом режиме недоступна.</p> : null}
     <button type="button" disabled={pending === "logout"} onClick={closeSession}>Выйти</button>
     {pending === "list" ? <p role="status">Загрузка подписок…</p> : null}
