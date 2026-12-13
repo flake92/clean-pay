@@ -13,7 +13,13 @@ import {
   safeRedirectTarget,
 } from "@/shared/edge/proxy-auth-policy";
 import { browserMutationPolicy } from "@/shared/edge/proxy-mutation-policy";
-import { nativeMarketingUnsubscribeEnabled } from "@/shared/edge/native-marketing-unsubscribe";
+import {
+  nativeMarketingConfirmationPath,
+  nativeMarketingLandingDecision,
+  nativeMarketingProofCookie,
+  nativeMarketingProofLifetimeSeconds,
+  nativeMarketingUnsubscribeEnabled,
+} from "@/shared/edge/native-marketing-unsubscribe";
 import {
   accessLogRouteTemplate,
   canonicalConfusableProtectedPath,
@@ -203,6 +209,27 @@ export async function proxy(request: NextRequest) {
   // session gate. This is not a public path and grants no legacy authorization.
   if (needsNativeCabinetServerGate(process.env, request.method, pathname, request.nextUrl.searchParams)) {
     const response = continueRequest(security);
+    response.headers.set("cache-control", "private, no-store");
+    response.headers.set("referrer-policy", "no-referrer");
+    return response;
+  }
+
+  const nativeLanding = nativeMarketingLandingDecision(process.env, request.method, pathname, request.nextUrl.searchParams);
+  if (nativeLanding) {
+    let response: NextResponse;
+    if (nativeLanding.kind === "render") {
+      response = continueRequest(security);
+    } else if (nativeLanding.kind === "redirect") {
+      const nonce = randomHex(16);
+      const target = new URL(nativeMarketingConfirmationPath, request.nextUrl.origin);
+      target.hash = new URLSearchParams({ confirm: nonce }).toString();
+      response = secureResponse(NextResponse.redirect(target), security);
+      response.cookies.set(nativeMarketingProofCookie, nonce + "~" + nativeLanding.token, {
+        secure: true, httpOnly: true, sameSite: "strict", path: "/", maxAge: nativeMarketingProofLifetimeSeconds,
+      });
+    } else {
+      response = secureResponse(new NextResponse(null, { status: nativeLanding.status }), security);
+    }
     response.headers.set("cache-control", "private, no-store");
     response.headers.set("referrer-policy", "no-referrer");
     return response;
