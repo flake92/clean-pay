@@ -1,4 +1,7 @@
 import { expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { NativeConnectPreview } from "@/app/cabinet/native-connect-preview";
 import {
   decodeConnectionDestination, decodeOwnedConnectionRows, selectableConnection,
 } from "@/app/cabinet/native-connect-view";
@@ -53,4 +56,11 @@ it("delegates exact read-only cabinet preview navigation to its native server ga
   // Ambiguous explicit native navigation must reach a rejecting server gate,
   // not fall through to a previously signed-in legacy account.
   expect(needsNativeCabinetServerGate(local, "GET", "/cabinet", new URLSearchParams("native=connect&native=other"))).toBe(true);
+});
+
+it("states that password changes are unavailable in the native-only preview without rendering a credential form", () => {
+  const view = renderToStaticMarkup(createElement(NativeConnectPreview));
+  expect(view).toContain("Смена пароля в этом кабинете недоступна.");
+  expect(view).toContain("Тестовый режим подключения подписки.");
+  expect(view).not.toMatch(/type="password"|\/auth\/change-password|\/profile/);
 });

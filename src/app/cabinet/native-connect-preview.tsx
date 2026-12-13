@@ -149,6 +149,7 @@ export function NativeConnectPreview() {
   return <main className="p-4">
     <h1>Личный кабинет</h1>
     <p>Тестовый режим подключения подписки.</p>
+    <p>Смена пароля в этом кабинете недоступна.</p>
     <button type="button" disabled={pending === "logout"} onClick={closeSession}>Выйти</button>
     {pending === "list" ? <p role="status">Загрузка подписок…</p> : null}
     {message ? <p role="status">{message}</p> : null}
