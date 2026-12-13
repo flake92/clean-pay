@@ -54,7 +54,14 @@ export async function POST(request: Request) {
   const handle = readNativeSessionHandle(request);
   if (!handle) return reply(401);
   const pager = pagination(request.url);
-  if (!pager || request.body !== null) return reply(400);
+  if (!pager) return reply(400);
+  // App Router may expose a non-null stream for a bodyless request. Accept
+  // only zero bytes; reject any payload before resolving the native session.
+  if (request.body !== null) {
+    try {
+      await readBoundedResponseText(new Response(request.body, { headers: request.headers }), { maxBytes: 0 });
+    } catch { return reply(400); }
+  }
   const { page, size } = pager;
   try {
     const origin = nativeOrigin();

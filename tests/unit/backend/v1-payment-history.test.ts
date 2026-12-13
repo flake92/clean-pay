@@ -80,8 +80,21 @@ it("rejects foreign account selectors, duplicate or unbounded paging, and browse
     expect((await invoke(saved.handle,query)).status).toBe(400);
   }
   expect((await invoke(saved.handle,"","https://app.test","{}")).status).toBe(400);
+  expect((await invoke(saved.handle,"","https://app.test"," ")).status).toBe(400);
   expect(transport).not.toHaveBeenCalled();
   expect(redisCommand).not.toHaveBeenCalled();
+});
+
+it("accepts a zero-byte stream without accepting a body or widening scope",async()=>{
+  const saved=(await createNativeSession(origin,fixture,30))!;
+  const request=new Request("https://app.test/auth/v1/session/transactions?page=1&page_size=20",{
+    method:"POST",headers:{origin:"https://app.test",cookie:"__Host-cleanpay-v1-session="+saved.handle},body:"",
+  });
+  expect(request.body).not.toBeNull();
+  const response={items:[],total:0,page:1,page_size:20};
+  transport.mockResolvedValueOnce(Response.json(response));
+  expect(await (await list(request)).json()).toEqual(response);
+  expect(transport).toHaveBeenCalledTimes(1);
 });
 
 it("uses bounded defaults and accepts an empty page",async()=>{
