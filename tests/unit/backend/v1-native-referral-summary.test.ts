@@ -103,3 +103,22 @@ it("fails closed on malformed decimal, outside scope levels, and excessive upstr
   transport.mockResolvedValueOnce(Response.json({...raw,referral_code:null,counts_by_level:{},rewards:[]}));
   expect((await invoke(saved.handle)).status).toBe(200);
 });
+
+it("accepts only a truly empty request stream and rejects one byte before session lookup",async()=>{
+  const saved=(await createNativeSession(origin,fixture,30))!;
+  vi.mocked(redisCommand).mockClear();
+  const response=await invoke(saved.handle,"","https://app.test"," ");
+  expect(response.status).toBe(400);
+  expect(redisCommand).not.toHaveBeenCalled();
+  expect(transport).not.toHaveBeenCalled();
+
+  const emptyRequest=new Request("https://app.test/auth/v1/session/referrals",{
+    method:"POST",headers:{origin:"https://app.test",cookie:"__Host-cleanpay-v1-session="+saved.handle},body:"",
+  });
+  expect(emptyRequest.body).not.toBeNull();
+  transport.mockResolvedValueOnce(Response.json(raw));
+  const result=await list(emptyRequest);
+  expect(result.status).toBe(200);
+  expect((await result.json()).pointsBalance).toBe(raw.points);
+  expect(transport).toHaveBeenCalledTimes(1);
+});

@@ -10,7 +10,13 @@ export async function POST(request:Request) {
   if(process.env.NODE_ENV==="production" || !nativeSessionEnabled()
     || process.env.CLEAN_PAY_V1_REFERRAL_SUMMARY!=="true") return reply(404);
   if(!validateRequestSource({headers:request.headers,trustedAppUrl:getEnv().publicAppUrl}).ok) return reply(403);
-  if(new URL(request.url).search || request.body!==null)return reply(400);
+  if(new URL(request.url).search)return reply(400);
+  // App Router can expose a bodyless request as a zero-byte stream.
+  if(request.body!==null){
+    try{
+      await readBoundedResponseText(new Response(request.body,{headers:request.headers}),{maxBytes:0});
+    }catch{return reply(400);}
+  }
   const handle=readNativeSessionHandle(request);
   if(!handle)return reply(401);
   try{
