@@ -56,3 +56,4 @@ export {
   claimNativeMergeConfirmation,
   recordNativeMergeDispatchOutcome,
 } from "@/backend/integrations/remnashop/native-merge-confirmation-journal";
+export { isValidSubscriptionUrl } from "@/backend/integrations/remnawave/orchestrator";
