@@ -21,6 +21,7 @@ import {
   getEnv, loadNativeSession, nativeOrigin, nativeSessionEnabled, readNativeSessionHandle,
 } from "@/app/_composition/remnashop-v1-runtime";
 import { NativeConnectPreview } from "./native-connect-preview";
+import { nativeReferralPreviewEnabled } from "./native-referral-preview-view";
 import { nativeNamePreviewEnabled } from "@/shared/edge/native-name-preview";
 import { nativeBasePricePreviewEnabled, nativeChangePricePreviewEnabled, nativeRenewalPricePreviewEnabled } from "./native-base-price-view";
 import { nativeCabinetPreviewEnabled } from "@/shared/edge/native-cabinet-preview";
@@ -122,7 +123,8 @@ async function CabinetProfile({ searchParams }: { searchParams: CabinetSearch })
     showBasePrices={nativeBasePricePreviewEnabled(process.env)}
     showRenewalPrices={nativeRenewalPricePreviewEnabled(process.env)}
     showChangePrices={nativeChangePricePreviewEnabled(process.env)}
-    showName={nativeNamePreviewEnabled(process.env)} />;
+    showName={nativeNamePreviewEnabled(process.env)}
+    showReferralSummary={nativeReferralPreviewEnabled(process.env)} />;
 }
 
 export default function CabinetPage({ searchParams }: { searchParams: CabinetSearch }) {
