@@ -23,6 +23,7 @@ const baseInput = z.object({
   currency,
 }).strict();
 const renewalInput = baseInput.extend({ renew_subscription_id: identifier });
+const changeInput = baseInput.extend({ change_subscription_id: identifier });
 const ownedSubscriptions = z.object({
   items: z.array(z.object({ id: identifier })).max(100),
   total: z.number().int().nonnegative().safe(),
@@ -36,6 +37,7 @@ const quote = z.object({
   discount_percent: percent,
   currency,
 });
+const changeQuote = quote.extend({ change_credit: decimal, change_credit_days: z.number().int().nonnegative().safe() });
 const reply = (status: number) => new NextResponse(null, { status, headers });
 
 async function upstreamError(response: Response, allowUnavailable = false) {
@@ -45,11 +47,13 @@ async function upstreamError(response: Response, allowUnavailable = false) {
   return reply(502);
 }
 
-// The same boundaries apply to base and explicitly selected owned-renewal estimates.
+// The same boundaries apply to base and explicitly selected owned-renewal/change estimates.
 // Neither handler authorizes an order or changes a subscription.
-export async function nativeQuote(request: Request, mode: "base" | "renewal") {
+export async function nativeQuote(request: Request, mode: "base" | "renewal" | "change") {
   const renewing = mode === "renewal";
-  const enabled = renewing ? process.env.CLEAN_PAY_V1_RENEWAL_QUOTE : process.env.CLEAN_PAY_V1_BASE_QUOTE;
+  const changing = mode === "change";
+  const enabled = changing ? process.env.CLEAN_PAY_V1_CHANGE_QUOTE
+    : renewing ? process.env.CLEAN_PAY_V1_RENEWAL_QUOTE : process.env.CLEAN_PAY_V1_BASE_QUOTE;
   if (!nativeSessionEnabled() || enabled !== "true") return reply(404);
   if (!validateRequestSource({ headers: request.headers, trustedAppUrl: getEnv().publicAppUrl }).ok) return reply(403);
   const handle = readNativeSessionHandle(request);
@@ -58,7 +62,7 @@ export async function nativeQuote(request: Request, mode: "base" | "renewal") {
   if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") return reply(415);
   let selection;
   try {
-    selection = (renewing ? renewalInput : baseInput).parse(JSON.parse(await readBoundedResponseText(
+    selection = (changing ? changeInput : renewing ? renewalInput : baseInput).parse(JSON.parse(await readBoundedResponseText(
       new Response(request.body, { headers: request.headers }), { maxBytes: 1024 },
     )));
   } catch { return reply(400); }
@@ -71,11 +75,13 @@ export async function nativeQuote(request: Request, mode: "base" | "renewal") {
       return current?.accessToken === session.accessToken && current.userId === session.userId
         && current.canonicalEmail === session.canonicalEmail;
     };
-    await assertRateLimit({ action: renewing ? "v1_renewal_quote" : "v1_base_quote", sessionId: String(session.userId), limit: 20, windowSeconds: 60 });
+    await assertRateLimit({ action: changing ? "v1_change_quote" : renewing ? "v1_renewal_quote" : "v1_base_quote", sessionId: String(session.userId), limit: 20, windowSeconds: 60 });
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(5000)]);
     const authorization = "Bearer " + session.accessToken;
     const catalogUrl = new URL("/api/v1/plans/catalog", origin);
-    if ("renew_subscription_id" in selection) {
+    const target = "change_subscription_id" in selection ? selection.change_subscription_id
+      : "renew_subscription_id" in selection ? selection.renew_subscription_id : null;
+    if (target !== null) {
       const owned = await credentialedFetch(new URL("/api/v1/subscriptions/me", origin), {
         method: "GET", headers: { authorization }, signal, cache: "no-store",
       });
@@ -85,8 +91,8 @@ export async function nativeQuote(request: Request, mode: "base" | "renewal") {
         subscriptions = ownedSubscriptions.parse(JSON.parse(await readBoundedResponseText(owned, { maxBytes: 65536 })));
       } catch { return reply(502); }
       if (!await stillCurrent()) return reply(401);
-      if (!subscriptions.items.some(row => row.id === selection.renew_subscription_id)) return reply(404);
-      catalogUrl.searchParams.set("renew_subscription_id", String(selection.renew_subscription_id));
+      if (!subscriptions.items.some(row => row.id === target)) return reply(404);
+      if (renewing) catalogUrl.searchParams.set("renew_subscription_id", String(target));
     }
     const listed = await credentialedFetch(catalogUrl, {
       method: "GET", headers: { authorization }, signal, cache: "no-store",
@@ -108,7 +114,7 @@ export async function nativeQuote(request: Request, mode: "base" | "renewal") {
     if (estimated.status !== 200) return upstreamError(estimated, true);
     let decoded;
     try {
-      decoded = quote.parse(JSON.parse(await readBoundedResponseText(estimated, { maxBytes: 8192 })));
+      decoded = (changing ? changeQuote : quote).parse(JSON.parse(await readBoundedResponseText(estimated, { maxBytes: 8192 })));
     } catch { return reply(502); }
     if (decoded.currency !== selection.currency) return reply(502);
     if (!await stillCurrent()) return reply(401);
