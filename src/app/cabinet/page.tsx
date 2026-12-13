@@ -15,7 +15,13 @@ import {
   providerSessionRecoveryPath,
   sessionRefreshPath,
 } from "@/shared/auth/session-navigation";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { headers } from "next/headers";
+import {
+  getEnv, loadNativeSession, nativeOrigin, nativeSessionEnabled, readNativeSessionHandle,
+} from "@/app/_composition/remnashop-v1-runtime";
+import { NativeConnectPreview } from "./native-connect-preview";
+import { nativeCabinetPreviewEnabled } from "@/shared/edge/native-cabinet-preview";
 import { connection } from "next/server";
 
 const requireRequestCabinetEntrySession = cache(() => requireCabinetEntrySession("/cabinet"));
@@ -58,7 +64,7 @@ function CabinetLoading() {
   return <CabinetSkeleton label="Загрузка данных кабинета..." />;
 }
 
-export default function CabinetPage() {
+function LegacyCabinetPage() {
   return (
     <CabinetAccessBoundary>
       <AppShell requireAuth>
@@ -84,4 +90,35 @@ export default function CabinetPage() {
       </AppShell>
     </CabinetAccessBoundary>
   );
+}
+
+type CabinetSearch = Promise<{ native?: string | string[] }>;
+
+async function hasPreviewSession(): Promise<boolean> {
+  try {
+    const incoming = await headers();
+    const request = new Request(new URL("/cabinet", getEnv().publicAppUrl), {
+      headers: { cookie: incoming.get("cookie") ?? "" },
+    });
+    const handle = readNativeSessionHandle(request);
+    return Boolean(handle && await loadNativeSession(nativeOrigin(), handle));
+  } catch {
+    return false;
+  }
+}
+async function CabinetProfile({ searchParams }: { searchParams: CabinetSearch }) {
+  const { native } = await searchParams;
+  if (Array.isArray(native) && native.includes("connect")) notFound();
+  if (native !== "connect") return <LegacyCabinetPage />;
+  // Explicit native mode does not ever fall through to a different legacy account.
+  if (!nativeSessionEnabled() || process.env.CLEAN_PAY_V1_SUBSCRIPTION_LIST !== "true"
+    || process.env.CLEAN_PAY_V1_SUBSCRIPTION_CONNECT !== "true") notFound();
+
+  if (!await hasPreviewSession()) notFound();
+  return <NativeConnectPreview />;
+}
+
+export default function CabinetPage({ searchParams }: { searchParams: CabinetSearch }) {
+  if (!nativeCabinetPreviewEnabled(process.env)) return <LegacyCabinetPage />;
+  return <Suspense fallback={<CabinetLoading />}><CabinetProfile searchParams={searchParams}/></Suspense>;
 }

@@ -1,0 +1,56 @@
+import { expect, it } from "vitest";
+import {
+  decodeConnectionDestination, decodeOwnedConnectionRows, selectableConnection,
+} from "@/app/cabinet/native-connect-view";
+import { nativeCabinetPreviewEnabled, needsNativeCabinetServerGate } from "@/shared/edge/native-cabinet-preview";
+
+it("keeps the existing cabinet route unless a separate nonproduction flag opts in", () => {
+  expect(nativeCabinetPreviewEnabled({})).toBe(false);
+  expect(nativeCabinetPreviewEnabled({ NODE_ENV: "production", CLEAN_PAY_V1_CABINET_CONNECT_PREVIEW: "true" })).toBe(false);
+  expect(nativeCabinetPreviewEnabled({ NODE_ENV: "development", CLEAN_PAY_V1_CABINET_CONNECT_PREVIEW: "yes" })).toBe(false);
+  expect(nativeCabinetPreviewEnabled({ NODE_ENV: "development", CLEAN_PAY_V1_CABINET_CONNECT_PREVIEW: "true" })).toBe(true);
+});
+
+const item = { id: 8, status: "ACTIVE", expire_at: "2030-01-01T00:00:00Z" };
+it("decodes a bounded owned read without carrying private fields into view-model state", () => {
+  expect(decodeOwnedConnectionRows({ items: [{ ...item, url: "not-an-owned-link", connect_signature: "discard" }], total: 1 }))
+    .toEqual([{ id: 8, status: "ACTIVE", expireAt: item.expire_at }]);
+  expect(decodeOwnedConnectionRows({ items: [], total: 0 })).toEqual([]);
+  expect(decodeOwnedConnectionRows({ items: [item, item], total: 2 })).toBeNull();
+  expect(decodeOwnedConnectionRows({ items: [item], total: 0 })).toBeNull();
+  expect(decodeOwnedConnectionRows({ items: [{ ...item, expire_at: "now" }], total: 1 })).toBeNull();
+  expect(decodeOwnedConnectionRows({ items: [{ ...item, status: "NATIVE_INVALID" }], total: 1 })).toBeNull();
+  expect(decodeOwnedConnectionRows({ items: [{ ...item, id: -1 }], total: 1 })).toBeNull();
+});
+
+it("does not display actionable connect at or after expiry, or for inactive rows", () => {
+  const expiry = Date.parse(item.expire_at);
+  const row = { id: item.id, status: "ACTIVE" as const, expireAt: item.expire_at };
+  expect(selectableConnection(row, expiry - 1)).toBe(true);
+  expect(selectableConnection(row, expiry)).toBe(false);
+  expect(selectableConnection({ ...row, status: "DISABLED" }, expiry - 1)).toBe(false);
+});
+
+it("rejects malformed, unauthorized-type or multi-field destinations in the browser as defense in depth", () => {
+  const url = "https://connect.example.test/path";
+  expect(decodeConnectionDestination({ url })).toBe(url);
+  for (const bad of ["http://connect.example.test/path", "data:text/html,test",
+    "https://actor@connect.example.test/path", url + "#x", url + "\tx", url + "\\x"]) {
+    expect(decodeConnectionDestination({ url: bad })).toBeNull();
+  }
+  expect(decodeConnectionDestination({ url, connect_signature:"should-never-arrive" })).toBeNull();
+});
+
+it("delegates exact read-only cabinet preview navigation to its native server gate, not to legacy", () => {
+  const local = { NODE_ENV: "development", CLEAN_PAY_V1_CABINET_CONNECT_PREVIEW: "true" };
+  const query = new URLSearchParams("native=connect");
+  expect(needsNativeCabinetServerGate(local, "GET", "/cabinet", query)).toBe(true);
+  expect(needsNativeCabinetServerGate(local, "HEAD", "/cabinet", query)).toBe(true);
+  expect(needsNativeCabinetServerGate(local, "POST", "/cabinet", query)).toBe(false);
+  expect(needsNativeCabinetServerGate(local, "GET", "/cabinet/other", query)).toBe(false);
+  expect(needsNativeCabinetServerGate(local, "GET", "/cabinet", new URLSearchParams("native=other"))).toBe(false);
+  expect(needsNativeCabinetServerGate({ ...local, NODE_ENV: "production" }, "GET", "/cabinet", query)).toBe(false);
+  // Ambiguous explicit native navigation must reach a rejecting server gate,
+  // not fall through to a previously signed-in legacy account.
+  expect(needsNativeCabinetServerGate(local, "GET", "/cabinet", new URLSearchParams("native=connect&native=other"))).toBe(true);
+});

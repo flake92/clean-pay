@@ -66,6 +66,27 @@ it("rejects ambiguity, extra parameters, unsafe numbers and POST bodies before u
   expect(transport).not.toHaveBeenCalled();
 });
 
+it("accepts a routed bodyless POST stream but rejects even one unlabelled payload byte",async()=>{
+  const artifact=(await owned())!;
+  const request = (bytes: Uint8Array[]) => new Request(
+    "https://app.test/auth/v1/session/subscriptions/connect?subscription_id=81",
+    {
+      method:"POST", headers:{origin:"https://app.test",cookie:"__Host-cleanpay-v1-session="+artifact.handle},
+      body:new ReadableStream<Uint8Array>({start(controller){
+        for(const value of bytes) controller.enqueue(value);
+        controller.close();
+      }}),
+      duplex:"half",
+    } as RequestInit & { duplex:"half" },
+  );
+  expect((await connect(request([Uint8Array.of(0)]))).status).toBe(400);
+  expect(transport).not.toHaveBeenCalled();
+  transport.mockResolvedValueOnce(Response.json({items:[a],total:1}));
+  const accepted=await connect(request([]));
+  expect(accepted.status).toBe(200);
+  expect(await accepted.json()).toEqual({url:link});
+});
+
 it("returns only one selected destination over the existing actor-scoped upstream read",async()=>{
   const artifact=(await owned())!;
   transport.mockResolvedValueOnce(Response.json({items:[{...a,id:80,url:"https://connect.test/not-selected"},a],

@@ -30,8 +30,15 @@ export async function POST(request: Request) {
   const entries = [...new URL(request.url).searchParams];
   const id = Number(entries[0]?.[1]);
   if (entries.length !== 1 || entries[0][0] !== "subscription_id"
-    || !/^[1-9]\d{0,15}$/u.test(entries[0][1]) || !Number.isSafeInteger(id)
-    || request.body !== null) return reply(400);
+    || !/^[1-9]\d{0,15}$/u.test(entries[0][1]) || !Number.isSafeInteger(id)) return reply(400);
+
+  // The App Router may represent a bodyless browser POST as an already-empty
+  // stream. Reject payload bytes, not the presence of that stream wrapper.
+  if (request.body !== null) {
+    try {
+      await readBoundedResponseText(new Response(request.body, { headers: request.headers }), { maxBytes: 0 });
+    } catch { return reply(400); }
+  }
 
   try {
     const origin = nativeOrigin();

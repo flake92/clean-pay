@@ -32,6 +32,7 @@ import {
 } from "@/shared/edge/proxy-security-policy";
 import { REFERRAL_ATTRIBUTION_COOKIE_NAME } from "@/shared/domain/referrals";
 import { buildContentSecurityPolicy } from "@/shared/security/content-security-policy";
+import { needsNativeCabinetServerGate } from "@/shared/edge/native-cabinet-preview";
 
 if (!removedBrowserTransportPaths.includes('/api/bff/payments/status')) {
   throw new Error('Removed browser transport policy is incomplete');
@@ -194,6 +195,15 @@ export async function proxy(request: NextRequest) {
       message: `${request.method} ${accessLogPathname} -> 307 canonical protected path`,
     });
     return secureResponse(NextResponse.redirect(url), security);
+  }
+
+  // Only an explicit nonproduction native read can reach its own server-side
+  // session gate. This is not a public path and grants no legacy authorization.
+  if (needsNativeCabinetServerGate(process.env, request.method, pathname, request.nextUrl.searchParams)) {
+    const response = continueRequest(security);
+    response.headers.set("cache-control", "private, no-store");
+    response.headers.set("referrer-policy", "no-referrer");
+    return response;
   }
 
   const accessState = await getAccessState({
