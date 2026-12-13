@@ -47,6 +47,12 @@ export {
 } from "@/backend/integrations/remnashop/native-telegram-session";
 
 export {
+  loadNativeMergePreview,
   nativeMergePreview,
   saveNativeMergePreview,
 } from "@/backend/integrations/remnashop/native-merge-preview";
+
+export {
+  claimNativeMergeConfirmation,
+  recordNativeMergeDispatchOutcome,
+} from "@/backend/integrations/remnashop/native-merge-confirmation-journal";

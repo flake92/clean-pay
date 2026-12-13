@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { redisCommand } from "@/backend/cache/redis";
 import { getEnv } from "@/backend/config/env";
-import { encryptKeyringSecret } from "@/backend/security/crypto";
+import { decryptKeyringSecret, encryptKeyringSecret } from "@/backend/security/crypto";
 
 const count = z.number().int().nonnegative().safe();
 export const nativeMergePreview = z.object({
@@ -31,4 +31,27 @@ export async function saveNativeMergePreview(input: {
   }), getEnv().webRefreshKeyring, key + ":" + scope);
   if (await redisCommand(["SET", key, envelope, "NX", "EX", seconds]) !== "OK") return null;
   return { handle, expiresIn: seconds, other: input.preview.other };
+}
+
+const previewRecord = z.object({
+  mergeToken: z.string().min(1).max(128).regex(/^[A-Za-z0-9._~-]+$/u),
+  mailbox: z.string().min(1).max(255),
+  expiresAt: z.number().int().positive().safe(),
+}).strict();
+
+export async function loadNativeMergePreview(input: {
+  origin: URL; session: string; actor: { id: number; telegram_id: number }; handle: string;
+}) {
+  if (!/^[a-f0-9]{64}$/u.test(input.handle)) return null;
+  const key = "clean-pay:v1:telegram-merge-preview:" + digest(input.handle);
+  const scope = digest(JSON.stringify([input.origin.origin, input.session, input.actor.id, input.actor.telegram_id]));
+  const envelope = await redisCommand(["GET", key]);
+  if (typeof envelope !== "string" || !envelope.startsWith("v2.") || envelope.length > 2048) return null;
+  try {
+    const data = previewRecord.parse(JSON.parse(
+      decryptKeyringSecret(envelope,getEnv().webRefreshKeyring,key+":"+scope).value,
+    ));
+    const now = Date.now();
+    return data.expiresAt > now && data.expiresAt <= now + 120000 ? data : null;
+  } catch { return null; }
 }
