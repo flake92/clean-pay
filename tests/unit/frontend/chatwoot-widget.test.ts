@@ -748,8 +748,11 @@ describe("Chatwoot widget context lifecycle", () => {
     });
     expect(api.setUser).toHaveBeenCalledTimes(1);
 
-    const permissiveSdkHandler = vi.fn(() => {
-      window.dispatchEvent(new CustomEvent("chatwoot:error"));
+    // The SDK accepts stale frames, but only error messages emit chatwoot:error.
+    const permissiveSdkHandler = vi.fn((event: MessageEvent) => {
+      if (typeof event.data === "string" && event.data.includes('"event":"error"')) {
+        window.dispatchEvent(new CustomEvent("chatwoot:error"));
+      }
     });
     window.onmessage = permissiveSdkHandler;
     act(() => {
@@ -770,6 +773,7 @@ describe("Chatwoot widget context lifecycle", () => {
         source: replacementFrame.contentWindow,
         data: 'chatwoot-widget:{"event":"loaded"}',
       }));
+      vi.runAllTicks();
       await Promise.resolve();
     });
     expect(api.setUser).toHaveBeenCalledTimes(2);
@@ -789,6 +793,7 @@ describe("Chatwoot widget context lifecycle", () => {
         source: replacementFrame.contentWindow,
         data: 'chatwoot-widget:{"event":"setAuthCookie","data":{"widgetAuthToken":"B"}}',
       }));
+      vi.runAllTicks();
       await Promise.resolve();
     });
     expect(getChatwootPendingIdentityAttempt()).toBeUndefined();
