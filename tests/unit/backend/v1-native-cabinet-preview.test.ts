@@ -85,3 +85,18 @@ it("accepts only a complete bounded first page and never retains provider or arc
     {...page,items:[{...item,status:"__proto__"}]},{...page,items:[{...item,final_price:"1+2"}]}])
     expect(decodeNativePaymentPreview(bad)).toBeNull();
 });
+
+it("projects bounded limit numbers only on the explicit native entitlement opt-in", () => {
+  const limits = {...item,effective_traffic_limit:35,effective_device_limit:4,device_fingerprint:"discard"};
+  const input={items:[limits],total:1};
+  expect(decodeOwnedConnectionRows(input)).toEqual([{id:8,status:"ACTIVE",expireAt:item.expire_at}]);
+  expect(decodeOwnedConnectionRows(input,true)).toEqual([{id:8,status:"ACTIVE",expireAt:item.expire_at,limits:{traffic:35,devices:4}}]);
+  for (const bad of [item,{...limits,effective_device_limit:-1},{...limits,effective_traffic_limit:2147483648}])
+    expect(decodeOwnedConnectionRows({items:[bad],total:1},true)).toBeNull();
+});
+
+it("does not claim that a customer can buy add-ons in the read-only preview", () => {
+  const view=renderToStaticMarkup(createElement<{showLimits?: boolean}>(NativeConnectPreview,{showLimits:true}));
+  expect(view).toContain("Докупка трафика и устройств в этом режиме недоступна.");
+  expect(view).not.toMatch(/checkout|Купить трафик|Купить устройство/u);
+});

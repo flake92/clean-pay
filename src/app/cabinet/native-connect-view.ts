@@ -2,11 +2,15 @@ export type ConnectionRow = {
   id: number;
   status: "ACTIVE" | "LIMITED" | "EXPIRED" | "DISABLED" | "DELETED";
   expireAt: string;
+  limits?: { traffic: number; devices: number };
 };
 
 const statuses = ["ACTIVE", "LIMITED", "EXPIRED", "DISABLED", "DELETED"] as const;
 
-export function decodeOwnedConnectionRows(value: unknown): ConnectionRow[] | null {
+const isLimit = (value: unknown): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 2147483647;
+
+export function decodeOwnedConnectionRows(value: unknown, includeLimits = false): ConnectionRow[] | null {
   if (!value || typeof value !== "object" || !("items" in value) || !("total" in value)
     || !Array.isArray(value.items) || value.items.length > 100 || value.items.length !== value.total) return null;
   const rows: ConnectionRow[] = [];
@@ -17,7 +21,11 @@ export function decodeOwnedConnectionRows(value: unknown): ConnectionRow[] | nul
       || !statuses.includes(row.status as ConnectionRow["status"]) || typeof row.expire_at !== "string"
       || row.expire_at.length > 40 || !Number.isFinite(Date.parse(row.expire_at))) return null;
     seen.add(row.id);
-    rows.push({ id: row.id, status: row.status as ConnectionRow["status"], expireAt: row.expire_at });
+    const base = { id: row.id, status: row.status as ConnectionRow["status"], expireAt: row.expire_at };
+    if (!includeLimits) { rows.push(base); continue; }
+    if (!("effective_traffic_limit" in row) || !isLimit(row.effective_traffic_limit)
+      || !("effective_device_limit" in row) || !isLimit(row.effective_device_limit)) return null;
+    rows.push({ ...base, limits: { traffic: row.effective_traffic_limit, devices: row.effective_device_limit } });
   }
   return rows;
 }

@@ -20,7 +20,7 @@ function nativeRequest(path: string, method: "POST" | "DELETE", signal: AbortSig
   return fetch(path, { method, signal, redirect: "error", cache: "no-store", credentials: "same-origin" });
 }
 
-export function NativeConnectPreview({ showPaymentPreview = false }: { showPaymentPreview?: boolean } = {}) {
+export function NativeConnectPreview({ showPaymentPreview = false, showLimits = false }: { showPaymentPreview?: boolean; showLimits?: boolean } = {}) {
   const operation = useRef<Operation | null>(null);
   const showing = useRef<Revealed | null>(null);
   const [listObservedAt, setListObservedAt] = useState(0);
@@ -47,7 +47,7 @@ export function NativeConnectPreview({ showPaymentPreview = false }: { showPayme
     void (async () => {
       try {
         const response = await nativeRequest(listPath, "POST", next.controller.signal);
-        const decoded = response.ok ? decodeOwnedConnectionRows(await response.json()) : null;
+        const decoded = response.ok ? decodeOwnedConnectionRows(await response.json(), showLimits) : null;
         if (!current(next)) return;
         if (response.status === 401) setClosed(true);
         if (decoded) { setRows(decoded); setListObservedAt(Date.now()); }
@@ -66,7 +66,7 @@ export function NativeConnectPreview({ showPaymentPreview = false }: { showPayme
       operation.current = null;
       showing.current = null;
     };
-  }, []);
+  }, [showLimits]);
 
   useEffect(() => {
     function discardPrivateDestination() {
@@ -180,12 +180,15 @@ export function NativeConnectPreview({ showPaymentPreview = false }: { showPayme
     <h1>Личный кабинет</h1>
     <p>Тестовый режим подключения подписки.</p>
     <p>Смена пароля в этом кабинете недоступна.</p>
+    {showLimits ? <p>Докупка трафика и устройств в этом режиме недоступна.</p> : null}
     <button type="button" disabled={pending === "logout"} onClick={closeSession}>Выйти</button>
     {pending === "list" ? <p role="status">Загрузка подписок…</p> : null}
     {message ? <p role="status">{message}</p> : null}
     {!closed && rows ? <section aria-label="Подписки">
       {!rows.length ? <p>Нет подписок.</p> : <ul>{rows.map(row=><li key={row.id}>
-        <span>Подписка №{row.id}</span>{" "}
+        <span>Подписка №{row.id}</span>
+        {showLimits && row.limits ? <p>Лимиты: трафик {row.limits.traffic > 0 ? row.limits.traffic + " ГБ" : "—"},
+          устройства {row.limits.devices > 0 ? row.limits.devices : "—"}.</p> : null}{" "}
         {selectableConnection(row, listObservedAt) ? <button type="button" disabled={pending !== null}
           aria-label={"Получить ссылку для подписки №"+row.id} onClick={()=>reveal(row)}>Получить ссылку</button>
           : <span>Подключение недоступно</span>}
