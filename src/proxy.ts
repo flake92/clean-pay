@@ -13,6 +13,7 @@ import {
   safeRedirectTarget,
 } from "@/shared/edge/proxy-auth-policy";
 import { browserMutationPolicy } from "@/shared/edge/proxy-mutation-policy";
+import { nativeMarketingUnsubscribeEnabled } from "@/shared/edge/native-marketing-unsubscribe";
 import {
   accessLogRouteTemplate,
   canonicalConfusableProtectedPath,
@@ -167,6 +168,7 @@ async function browserMutationGuard(request: NextRequest) {
     hasAccessCookie: request.cookies.has(accessCookieName),
     hasRefreshCookie: request.cookies.has(refreshCookieName),
     cloneBody: () => request.clone().body,
+    nativeMarketingUnsubscribe: nativeMarketingUnsubscribeEnabled(process.env),
   });
 }
 

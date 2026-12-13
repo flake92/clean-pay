@@ -52,6 +52,7 @@ const publicApiPaths = new Set([
   "/api/health/liveness",
   "/api/health/readiness",
   "/api/notifications/unsubscribe",
+  "/api/unsubscribe",
 ]);
 
 // These legacy browser endpoints were removed. Let Next.js resolve them to a
