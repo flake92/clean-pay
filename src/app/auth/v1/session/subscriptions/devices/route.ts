@@ -5,6 +5,7 @@ import {
   cancelUpstreamResponseBody,
   credentialedFetch,
   readBoundedJsonFromUnknown,
+  readBoundedResponseText,
   loadNativeSession,
   nativeOrigin,
   nativeSessionEnabled,
@@ -35,7 +36,7 @@ const reply = (status: number) => new NextResponse(null, { status, headers: secu
 
 function subscriptionId(request: Request) {
   const values = [...new URL(request.url).searchParams.entries()];
-  if (request.body !== null || values.length !== 1) return null;
+  if (values.length !== 1) return null;
   const [key, id] = values[0];
   return key === "subscription_id" && /^[1-9]\d{0,9}$/u.test(id) && Number(id) <= 2147483647 ? id : null;
 }
@@ -49,6 +50,13 @@ export async function POST(request: Request) {
   if (!handle) return reply(401);
   const id = subscriptionId(request);
   if (!id) return reply(400);
+  // Next's browser-facing POST can wrap a bodyless request in an empty
+  // stream. Accept zero bytes only; a real payload is still rejected.
+  if (request.body !== null) {
+    try {
+      await readBoundedResponseText(new Response(request.body, { headers: request.headers }), { maxBytes: 0 });
+    } catch { return reply(400); }
+  }
   try {
     const origin = nativeOrigin();
     const session = await loadNativeSession(origin, handle);

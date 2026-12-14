@@ -67,6 +67,19 @@ it("validates the unique positive native ID before any upstream read", async () 
   expect(transport).not.toHaveBeenCalled();
 });
 
+it("accepts the empty stream used by browser POST but rejects any payload bytes", async () => {
+  const session = (await createNativeSession(upstreamOrigin, fixture, 30))!;
+  const url = "https://app.test" + path + "?subscription_id=81";
+  const headers = { origin: "https://app.test", cookie: "__Host-cleanpay-v1-session=" + session.handle };
+  const empty = new Request(url, { method: "POST", headers, body: "" });
+  expect(empty.body).not.toBeNull();
+  transport.mockResolvedValueOnce(Response.json({ items: [row], total: 1 }));
+  expect((await list(empty)).status).toBe(200);
+  const notEmpty = new Request(url, { method: "POST", headers, body: " " });
+  expect((await list(notEmpty)).status).toBe(400);
+  expect(transport).toHaveBeenCalledTimes(1);
+});
+
 it("reads only /me with the stored bearer and never forwards the HWID, user agent, account data or cookies", async () => {
   const session = (await createNativeSession(upstreamOrigin, fixture, 30))!;
   transport.mockResolvedValueOnce(Response.json({items: [{ ...row, account: "private" }], total: 1},
