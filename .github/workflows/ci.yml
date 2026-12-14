@@ -1028,8 +1028,16 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
+      - name: Quarantine untracked agent instructions before mounting the CI workspace
+        run: |
+          set -euo pipefail
+          if [[ -e AGENTS.md || -L AGENTS.md ]] && ! git ls-files --error-unmatch -- AGENTS.md >/dev/null 2>&1; then
+            quarantine="$(mktemp -d "$RUNNER_TEMP/cleanpay-agent-instructions.XXXXXX")"
+            mv -- AGENTS.md "$quarantine/AGENTS.md"
+          fi
       - run: timeout --signal=TERM --kill-after=30s 12m npm run test:e2e
         env:
+          CLEAN_PAY_E2E_SKIP_AGENT_FILES: "1"
           KEEP_E2E_STACK: "1"
           CLEAN_PAY_E2E_DIAGNOSTICS: "1"
       - name: Collect Docker diagnostics

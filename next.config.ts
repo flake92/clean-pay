@@ -28,10 +28,14 @@ const serverActionAllowedOrigins = [...new Set([
   ...(process.env.NEXT_PUBLIC_APP_ALIAS_ORIGINS ?? "").split(",").map(publicHost),
 ].filter((host): host is string => Boolean(host)))];
 
+const skipAgentFiles = process.env.CLEAN_PAY_E2E_SKIP_AGENT_FILES === "1";
+
 const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
+  ...(skipAgentFiles ? { agentRules: false } : {}),
   experimental: {
+    ...(skipAgentFiles ? { agentUpgrade: false, agentFeedback: false } as const : {}),
     serverActions: {
       // Keep the mutation envelope aligned with the former BFF contract. The
       // proxy enforces the same byte limit so oversized actions receive a
