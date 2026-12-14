@@ -69,6 +69,7 @@ jobs:
     - name: Build both exact executable container targets
       run: |
         install -m 0644 .github/container-candidate/Dockerfile Dockerfile
+        install -m 0644 .github/container-rollback/prisma-status-diagnostic.mjs deploy/prod/prisma-migration-status.mjs
         install -m 0644 .github/container-candidate/start-application.mjs deploy/prod/start-application.mjs
         install -m 0644 .github/container-candidate/start-migration.mjs deploy/prod/start-migration.mjs
         printf '\n!deploy/prod/start-application.mjs\n!deploy/prod/start-migration.mjs\n' >> .dockerignore
