@@ -197,6 +197,17 @@ jobs:
         docker logs clean-pay-ci-runtime 2>&1 | grep --quiet 'event=production_environment_validated'
         node scripts/security/verify-app-graceful-request.mjs \
           http://127.0.0.1:4000 "$NEXT_PUBLIC_APP_URL" clean-pay-ci-runtime 120
+    - name: Verify hardened data-service runtime boundaries
+      run: bash scripts/security/verify-data-service-sandbox.sh
+    - name: Test hardened Compose topology with candidate images
+      run: |
+        export CLEAN_PAY_TEST_PROBE_DIR="$(mktemp -d "$RUNNER_TEMP/cleanpay-topology-fixtures.XXXXXX")"
+        trap 'rm -rf -- "$CLEAN_PAY_TEST_PROBE_DIR"' EXIT
+        chmod 0755 "$CLEAN_PAY_TEST_PROBE_DIR"
+        cc -static -O2 -Wall -Wextra -Werror .github/container-candidate/mount-denial.c -o "$CLEAN_PAY_TEST_PROBE_DIR/mount-denial"
+        install -m 0444 .github/container-candidate/runtime-probe.mjs "$CLEAN_PAY_TEST_PROBE_DIR/runtime-probe.mjs"
+        install -m 0644 .github/container-candidate/docker-compose.topology.yml deploy/prod/docker-compose.yml
+        bash .github/container-candidate/verify-runtime-topology.sh clean-pay:ci clean-pay-migration:ci
     - name: Require zero High or Critical findings (no exceptions in candidate scan)
       run: |
         printf '%s\n' '{"schemaVersion":3,"approvals":[],"exceptions":[]}' > /tmp/cleanpay-candidate-zero-exceptions.json
