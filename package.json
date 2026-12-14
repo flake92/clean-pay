@@ -84,9 +84,10 @@
   "overrides": {
     "@hono/node-server": "2.0.12",
     "@prisma/config@7.10.1": {
-      "deepmerge-ts": "8.0.2"
+      "deepmerge-ts": "8.0.2",
+      "effect": "3.22.1"
     },
-    "fast-uri": "3.1.8",
+    "fast-uri": "3.1.9",
     "find-my-way": "9.7.0",
     "hono": "4.12.32",
     "immutable": "5.1.9",
