@@ -5,7 +5,6 @@ name: Container base candidate (isolated; no publish)
     - migration/remnashop-v1.1-remnawave-3.4
     paths:
     - .github/container-candidate/**
-    - .github/workflows/container-base-candidate.yml
 permissions:
   contents: read
 concurrency:
@@ -201,7 +200,8 @@ jobs:
       run: bash scripts/security/verify-data-service-sandbox.sh
     - name: Test hardened Compose topology with candidate images
       run: |
-        export CLEAN_PAY_TEST_PROBE_DIR="$(mktemp -d "$RUNNER_TEMP/cleanpay-topology-fixtures.XXXXXX")"
+        CLEAN_PAY_TEST_PROBE_DIR="$(mktemp -d "$RUNNER_TEMP/cleanpay-topology-fixtures.XXXXXX")"
+        export CLEAN_PAY_TEST_PROBE_DIR
         trap 'rm -rf -- "$CLEAN_PAY_TEST_PROBE_DIR"' EXIT
         chmod 0755 "$CLEAN_PAY_TEST_PROBE_DIR"
         cc -static -O2 -Wall -Wextra -Werror .github/container-candidate/mount-denial.c -o "$CLEAN_PAY_TEST_PROBE_DIR/mount-denial"
