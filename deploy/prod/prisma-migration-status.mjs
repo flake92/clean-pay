@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 
 import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -33,7 +35,22 @@ export async function proveNoPendingPrismaMigrations({
   await execute(childEnvironment);
 }
 
+// Distroless uses the existing numeric service UID, not a passwd entry.
+// Use an empty HOME for exactly the Prisma subprocess and never inherit one.
+export async function withIsolatedPrismaHome(environment, run) {
+  const home = mkdtempSync(path.join(process.platform === "linux" ? "/tmp" : tmpdir(), "cleanpay-prisma-status-"));
+  try {
+    return await run(Object.freeze({ ...environment, HOME: home }));
+  } finally {
+    rmSync(home, { force: true, recursive: true });
+  }
+}
+
 function executePrismaMigrationStatus(environment) {
+  return withIsolatedPrismaHome(environment, spawnPrismaMigrationStatus);
+}
+
+function spawnPrismaMigrationStatus(environment) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [prismaCli, "migrate", "status"], {
       cwd: repositoryRoot,

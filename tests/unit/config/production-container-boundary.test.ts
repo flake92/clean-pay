@@ -9,7 +9,10 @@ const packageJson = JSON.parse(readFileSync("package.json", "utf8")) as {
 const compose = readFileSync("deploy/prod/docker-compose.yml", "utf8");
 const rootCompose = readFileSync("docker-compose.yml", "utf8");
 const rootStart = readFileSync("start.sh", "utf8");
-const start = readFileSync("deploy/prod/start.sh", "utf8");
+const start = readFileSync("deploy/prod/start-application.mjs", "utf8");
+const migrationStart = readFileSync("deploy/prod/start-migration.mjs", "utf8");
+const runtimeProbe = readFileSync("scripts/security/fixtures/runtime-probe.mjs", "utf8");
+const mountProbe = readFileSync("scripts/security/fixtures/mount-denial.c", "utf8");
 const nextConfig = readFileSync("next.config.ts", "utf8");
 const dataServiceSandbox = readFileSync(
   "scripts/security/verify-data-service-sandbox.sh",
@@ -188,9 +191,12 @@ describe("production container boundary", () => {
     expect(ci).toContain("Verify hardened data-service runtime boundaries");
     expect(ci).toContain("bash scripts/security/verify-data-service-sandbox.sh");
     expect(ci).toContain("--read-only --cap-drop ALL");
-    expect(ci).toContain("touch /app/clean-pay-write-probe");
+    expect(ci).toContain("/run/cleanpay-probe.mjs migration");
+    expect(runtimeProbe).toContain('verifyReadOnly("/app")');
+    expect(runtimeProbe).toContain('err.code==="EROFS"');
     expect(ci).toContain("/_next/image?url=%2Fclean-pay-logo.png");
-    expect(ci).toContain("touch /app/.next/cache/clean-pay-write-probe");
+    expect(ci).toContain("/run/cleanpay-probe.mjs app");
+    expect(runtimeProbe).toContain('verifyWritable("/app/.next/cache")');
     expect(dataServiceSandbox).toContain("compose up --detach --wait");
     for (const roleFile of [
       ".env.app",
@@ -258,7 +264,9 @@ describe("production container boundary", () => {
     expect(runtimeSandbox).toContain("compose up --detach --no-build --pull never --wait");
     expect(runtimeSandbox).toContain("_prisma_migrations");
     expect(runtimeSandbox).toContain("reconciliation-worker retention-worker");
-    expect(runtimeSandbox).toContain("mount -t tmpfs");
+    expect(runtimeSandbox).toContain("/run/cleanpay-mount-denial");
+    expect(mountProbe).toContain('mount("tmpfs", dir, "tmpfs"');
+    expect(mountProbe).toContain("why != EPERM && why != EACCES");
     expect(runtimeSandbox).toContain("compose stop --timeout 120");
     expect(runtimeSandbox).toContain("event=reconciliation_worker_stopped");
     expect(runtimeSandbox).toContain("event=retention_worker_stopped");
@@ -673,7 +681,7 @@ describe("production container boundary", () => {
     expect(dockerfile).toContain("package.json package-lock.json .npmrc");
     const runner = dockerfile.slice(dockerfile.indexOf("AS runner"));
     expect(runner).toContain("/app/.next/standalone ./");
-    expect(start).toContain("exec node server.js");
+    expect(start).toContain('await import("../../server.js")');
     expect(runner).not.toContain("/app/node_modules ./node_modules");
     expect(runner).not.toContain("prisma.config.ts");
     expect(runner).not.toContain("node_modules/prisma/build/index.js");
@@ -690,7 +698,8 @@ describe("production container boundary", () => {
     );
 
     expect(dockerfile).toContain("AS migration");
-    expect(dockerfile).toContain("node node_modules/prisma/build/index.js migrate deploy");
+    expect(migration).toContain('CMD ["/nodejs/bin/node", "deploy/prod/start-migration.mjs"]');
+    expect(migrationStart).toContain('["node_modules/prisma/build/index.js","migrate","deploy"]');
     expect(migration).toContain("--from=dependencies");
     expect(migration).not.toContain("--from=builder");
     expect(migration).toContain("deploy/prod/deploy-log.mjs");
@@ -740,7 +749,7 @@ describe("root production container boundary", () => {
     expect(runner).toContain("/app/.next/static ./.next/static");
     expect(runner).not.toContain("/app/.next ./.next");
     expect(runner).not.toContain("/app/node_modules ./node_modules");
-    expect(start).toContain("exec node server.js");
+    expect(start).toContain('await import("../../server.js")');
   });
 
   it("runs migrations once before the root application and workers can start", () => {
@@ -750,8 +759,11 @@ describe("root production container boundary", () => {
     );
 
     expect(dockerfile).toContain("AS migration");
-    expect(dockerfile).toContain(
-      "node node_modules/prisma/build/index.js migrate deploy",
+    expect(migration).toContain('CMD ["/nodejs/bin/node", "deploy/prod/start-migration.mjs"]');
+    expect(migrationStart).toContain('["deploy/prod/validate-env.mjs"]');
+    expect(migrationStart).toContain('["node_modules/prisma/build/index.js","migrate","deploy"]');
+    expect(migrationStart.indexOf("validate-env.mjs")).toBeLessThan(
+      migrationStart.indexOf('"migrate","deploy"'),
     );
     expect(migration).toContain("--from=dependencies");
     expect(migration).not.toContain("--from=builder");

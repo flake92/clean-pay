@@ -38,6 +38,8 @@ describe("supply-chain boundary", () => {
       "!scripts/next-command.mjs",
       "!scripts/prisma-generate.mjs",
       "!deploy/prod/start.sh",
+      "!deploy/prod/start-application.mjs",
+      "!deploy/prod/start-migration.mjs",
       "!deploy/prod/validate-env.mjs",
       "!deploy/prod/prisma-migration-status.mjs",
     ]) {
@@ -65,7 +67,7 @@ describe("supply-chain boundary", () => {
   it("copies the builder inputs explicitly while preserving both targets", () => {
     const builder = dockerfile.slice(
       dockerfile.indexOf("FROM dependencies AS builder"),
-      dockerfile.indexOf("FROM node:24.22.0-bookworm-slim", dockerfile.indexOf("FROM dependencies AS builder")),
+      dockerfile.indexOf(" AS runtime-base"),
     );
 
     expect(dockerfile).not.toMatch(/^COPY \. \.$/mu);
@@ -86,19 +88,19 @@ describe("supply-chain boundary", () => {
     expect(dockerfile).toContain("AS migration");
     expect(dockerfile).toContain("AS runner");
     expect(dockerfile).toContain(
-      "node node_modules/prisma/build/index.js validate",
+      "['node_modules/prisma/build/index.js', 'validate']",
     );
     expect(dockerfile.match(
-      /COPY --chown=cleanpay:nodejs runtime\/database-pool\.mjs \.\/runtime\/database-pool\.mjs/gu,
+      /COPY --chown=1001:1001 runtime\/database-pool\.mjs \.\/runtime\/database-pool\.mjs/gu,
     )).toHaveLength(2);
     expect(dockerfile.match(
-      /COPY --chown=cleanpay:nodejs runtime\/production-env-rules\.mjs \.\/runtime\/production-env-rules\.mjs/gu,
+      /COPY --chown=1001:1001 runtime\/production-env-rules\.mjs \.\/runtime\/production-env-rules\.mjs/gu,
     )).toHaveLength(2);
     expect(dockerfile.match(
-      /COPY --chown=cleanpay:nodejs deploy\/prod\/database-pool\.mjs \.\/deploy\/prod\/database-pool\.mjs/gu,
+      /COPY --chown=1001:1001 deploy\/prod\/database-pool\.mjs \.\/deploy\/prod\/database-pool\.mjs/gu,
     )).toHaveLength(2);
     expect(dockerfile.match(
-      /COPY --chown=cleanpay:nodejs deploy\/prod\/production-env-rules\.mjs \.\/deploy\/prod\/production-env-rules\.mjs/gu,
+      /COPY --chown=1001:1001 deploy\/prod\/production-env-rules\.mjs \.\/deploy\/prod\/production-env-rules\.mjs/gu,
     )).toHaveLength(2);
   });
 

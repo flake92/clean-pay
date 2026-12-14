@@ -481,8 +481,9 @@ jobs:
             --security-opt no-new-privileges:true \
             --pids-limit 128 --memory 1g --cpus 1 \
             --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777 \
-            --entrypoint sh clean-pay-migration:ci -ceu \
-            'if touch /app/clean-pay-write-probe 2>/dev/null; then exit 1; fi; touch /tmp/clean-pay-write-probe; rm /tmp/clean-pay-write-probe'
+            --network none \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/scripts/security/fixtures/runtime-probe.mjs,target=/run/cleanpay-probe.mjs,readonly" \
+            --entrypoint node clean-pay-migration:ci /run/cleanpay-probe.mjs migration
       - name: Smoke-test the standalone production runtime
         run: |
           docker run --detach --name clean-pay-ci-runtime \
@@ -492,6 +493,7 @@ jobs:
             --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777 \
             --tmpfs /app/.next/cache:rw,noexec,nosuid,nodev,size=128m,mode=0700,uid=1001,gid=1001 \
             --publish 127.0.0.1:4000:4000 \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/scripts/security/fixtures/runtime-probe.mjs,target=/run/cleanpay-probe.mjs,readonly" \
             --env DATABASE_URL \
             --env CLEAN_PAY_RUNTIME_ROLE=application \
             --env REDIS_URL \
@@ -536,8 +538,7 @@ jobs:
             'http://127.0.0.1:4000/_next/image?url=%2Fclean-pay-logo.png&w=64&q=75'
           node scripts/security/verify-server-action-boundary.mjs \
             http://127.0.0.1:4000 "$NEXT_PUBLIC_APP_URL"
-          docker exec clean-pay-ci-runtime sh -ceu \
-            'if touch /app/clean-pay-write-probe 2>/dev/null; then exit 1; fi; touch /tmp/clean-pay-write-probe; rm /tmp/clean-pay-write-probe; touch /app/.next/cache/clean-pay-write-probe; rm /app/.next/cache/clean-pay-write-probe'
+          docker exec clean-pay-ci-runtime node /run/cleanpay-probe.mjs app
           test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' clean-pay-ci-runtime)" = true
           if docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' clean-pay-ci-runtime \
             | grep -Eq '^(POSTGRES_(DB|USER|PASSWORD)|MIGRATION_DATABASE_URL|RETENTION_DATABASE_URL|HOLD_OPERATOR_DATABASE_URL)='; then
@@ -589,15 +590,13 @@ jobs:
         run: |
           node scripts/security/enforce-container-vulnerability-policy.mjs \
             --report clean-pay-application.trivy.json \
-            --policy security/container-vulnerability-exceptions.json \
-            --policy-supplement security/container-vulnerability-exceptions-2026-09-04.json \
+            --policy security/container-vulnerability-policy-distroless.json \
             --target runner \
             --mode inventory \
             --output clean-pay-application.vulnerability-attestation.json
           node scripts/security/enforce-container-vulnerability-policy.mjs \
             --report clean-pay-migration.trivy.json \
-            --policy security/container-vulnerability-exceptions.json \
-            --policy-supplement security/container-vulnerability-exceptions-2026-09-04.json \
+            --policy security/container-vulnerability-policy-distroless.json \
             --target migration \
             --mode inventory \
             --output clean-pay-migration.vulnerability-attestation.json

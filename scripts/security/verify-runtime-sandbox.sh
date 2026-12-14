@@ -12,6 +12,9 @@ TEMPORARY_DIR=$(mktemp -d "${RUNNER_TEMP:-/tmp}/clean-pay-runtime-sandbox.XXXXXX
 PROJECT_NAME="clean-pay-runtime-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-$$-${RANDOM}"
 EDGE_NETWORK="${PROJECT_NAME}-edge"
 COMPOSE_FILE="$(pwd)/deploy/prod/docker-compose.yml"
+COMPOSE_TEST_FILE="$(pwd)/scripts/security/fixtures/runtime-sandbox.compose.yml"
+CLEAN_PAY_RUNTIME_TEST_FIXTURES="$TEMPORARY_DIR/probes"
+export CLEAN_PAY_RUNTIME_TEST_FIXTURES
 
 cleanup() {
   status=$?
@@ -37,6 +40,9 @@ export CLEAN_PAY_FIXTURE_APPLICATION_IMAGE="$APP_IMAGE"
 export CLEAN_PAY_FIXTURE_MIGRATION_IMAGE="$MIGRATION_IMAGE"
 export CLEAN_PAY_FIXTURE_RELEASE=ci
 export CLEAN_PAY_FIXTURE_REVISION="${GITHUB_SHA:-0000000000000000000000000000000000000000}"
+install -d -m 0755 "$CLEAN_PAY_RUNTIME_TEST_FIXTURES"
+cc -static -O2 -Wall -Wextra -Werror scripts/security/fixtures/mount-denial.c -o "$CLEAN_PAY_RUNTIME_TEST_FIXTURES/mount-denial"
+install -m 0444 scripts/security/fixtures/runtime-probe.mjs "$CLEAN_PAY_RUNTIME_TEST_FIXTURES/runtime-probe.mjs"
 node tests/fixtures/write-synthetic-production-env.mjs "$TEMPORARY_DIR/.env"
 node deploy/prod/role-env.mjs materialize "$TEMPORARY_DIR/.env"
 docker network create "$EDGE_NETWORK" >/dev/null
@@ -59,6 +65,7 @@ compose() {
     --project-name "$PROJECT_NAME" \
     --env-file "$TEMPORARY_DIR/.env" \
     --file "$COMPOSE_FILE" \
+    --file "$COMPOSE_TEST_FILE" \
     --profile reconciliation \
     "$@"
 }
@@ -96,19 +103,9 @@ docker exec "$app_id" node -e \
 
 for service in app reconciliation-worker retention-worker; do
   id=$(compose ps --quiet "$service")
-  docker exec "$id" sh -ceu '
-    if touch /app/runtime-rootfs-write 2>/dev/null; then
-      echo "read-only root filesystem accepted a write" >&2
-      exit 1
-    fi
-    mkdir -p /tmp/runtime-mount
-    if mount -t tmpfs tmpfs /tmp/runtime-mount 2>/dev/null; then
-      echo "capability-dropped runtime unexpectedly mounted tmpfs" >&2
-      umount /tmp/runtime-mount || true
-      exit 1
-    fi
-    rmdir /tmp/runtime-mount
-  '
+  if [ "$service" = app ]; then probe_target=app; else probe_target=worker; fi
+  docker exec "$id" node /run/cleanpay-runtime-probe.mjs "$probe_target"
+  docker exec "$id" /run/cleanpay-mount-denial
 done
 
 reconciliation_id=$(compose ps --quiet reconciliation-worker)

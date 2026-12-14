@@ -18,6 +18,12 @@ if [[ ! "$IMAGE" =~ @sha256:[a-f0-9]{64}$ ]]; then
   exit 2
 fi
 
+# Native build avoids mismatched test-only helper binaries on ARM64.
+case "$PLATFORM|$(uname -m)" in
+  linux/amd64\|x86_64|linux/arm64\|aarch64) ;;
+  *) printf 'candidate smoke requires a matching native runner\n' >&2; exit 2 ;;
+esac
+
 TEMPORARY_DIR=$(mktemp -d "${RUNNER_TEMP:-/tmp}/clean-pay-candidate-smoke.XXXXXX")
 SUFFIX="${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-${TARGET}-${PLATFORM##*/}-$$-${RANDOM}"
 NETWORK="clean-pay-candidate-${SUFFIX}"
@@ -135,6 +141,10 @@ docker rm "$METADATA_CONTAINER" >/dev/null
 
 node tests/fixtures/write-synthetic-production-env.mjs "$TEMPORARY_DIR/.env"
 node deploy/prod/role-env.mjs materialize "$TEMPORARY_DIR/.env"
+# Test harness only; never included in the Docker context or image.
+cc -static -O2 -Wall -Wextra -Werror scripts/security/fixtures/mount-denial.c -o "$TEMPORARY_DIR/mount-denial"
+install -m 0444 scripts/security/fixtures/runtime-probe.mjs "$TEMPORARY_DIR/runtime-probe.mjs"
+install -m 0444 scripts/security/fixtures/rehearse-pre-guard-migrations.mjs "$TEMPORARY_DIR/pre-guard.mjs"
 
 assert_sandbox_metadata() {
   container=$1
@@ -146,19 +156,8 @@ assert_sandbox_metadata() {
 assert_live_sandbox() {
   container=$1
   assert_sandbox_metadata "$container"
-  docker exec "$container" sh -ceu '
-    if touch /app/candidate-rootfs-write 2>/dev/null; then
-      echo "read-only root filesystem accepted a write" >&2
-      exit 1
-    fi
-    mkdir -p /tmp/candidate-mount
-    if mount -t tmpfs tmpfs /tmp/candidate-mount 2>/dev/null; then
-      echo "capability-dropped container unexpectedly mounted tmpfs" >&2
-      umount /tmp/candidate-mount || true
-      exit 1
-    fi
-    rmdir /tmp/candidate-mount
-  '
+  docker exec "$container" node /run/cleanpay-runtime-probe.mjs app
+  docker exec "$container" /run/cleanpay-mount-denial
 }
 
 run_negative_capability_probe() {
@@ -166,14 +165,8 @@ run_negative_capability_probe() {
     --read-only --cap-drop ALL --security-opt no-new-privileges:true \
     --pids-limit 64 --memory 256m --cpus 0.5 \
     --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777 \
-    --entrypoint sh "$IMAGE" -ceu '
-      mkdir -p /tmp/candidate-mount
-      if mount -t tmpfs tmpfs /tmp/candidate-mount 2>/dev/null; then
-        echo "capability-dropped container unexpectedly mounted tmpfs" >&2
-        umount /tmp/candidate-mount || true
-        exit 1
-      fi
-    '
+    --mount "type=bind,src=$TEMPORARY_DIR/mount-denial,dst=/run/cleanpay-mount-denial,readonly" \
+    --entrypoint /run/cleanpay-mount-denial "$IMAGE"
   assert_sandbox_metadata "$PROBE_CONTAINER"
   test "$(docker inspect --format '{{.State.ExitCode}}' "$PROBE_CONTAINER")" = 0
   docker rm "$PROBE_CONTAINER" >/dev/null
@@ -186,6 +179,8 @@ if [[ "$TARGET" == runner ]]; then
     --pids-limit 256 --memory 1g --cpus 1 \
     --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777 \
     --tmpfs /app/.next/cache:rw,noexec,nosuid,nodev,size=128m,mode=0700,uid=1001,gid=1001 \
+    --mount "type=bind,src=$TEMPORARY_DIR/runtime-probe.mjs,dst=/run/cleanpay-runtime-probe.mjs,readonly" \
+    --mount "type=bind,src=$TEMPORARY_DIR/mount-denial,dst=/run/cleanpay-mount-denial,readonly" \
     --publish 127.0.0.1::4000 \
     --env-file "$TEMPORARY_DIR/.env.app" \
     --env CLEAN_PAY_RUNTIME_ROLE=application \
@@ -201,8 +196,12 @@ if [[ "$TARGET" == runner ]]; then
     "http://127.0.0.1:${port}/_next/image?url=%2Fclean-pay-logo.png&w=64&q=75"
   assert_live_sandbox "$RUNTIME_CONTAINER"
   run_negative_capability_probe
-  docker stop --time 30 "$RUNTIME_CONTAINER" >/dev/null
-  test "$(docker inspect --format '{{.State.ExitCode}}' "$RUNTIME_CONTAINER")" = 0
+  node scripts/security/verify-app-graceful-request.mjs \
+    "http://127.0.0.1:${port}" "$CLEAN_PAY_FIXTURE_PUBLIC_APP_URL" "$RUNTIME_CONTAINER" 120
+  case "$(docker inspect --format '{{.State.ExitCode}}' "$RUNTIME_CONTAINER")" in
+    0|143) ;;
+    *) printf 'candidate exited without the expected drain status\n' >&2; exit 1 ;;
+  esac
   printf 'Exact %s runner candidate passed startup, image optimization, sandbox and graceful shutdown.\n' "$PLATFORM"
   exit 0
 fi
@@ -268,17 +267,8 @@ run_pre_guard_migrations() {
     --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777 \
     --env-file "$TEMPORARY_DIR/.env.migration" \
     --env CLEAN_PAY_RUNTIME_ROLE=migration \
-    --entrypoint sh "$IMAGE" -ceu '
-      node /app/deploy/prod/validate-env.mjs
-      partial=/tmp/clean-pay-pre-guard
-      mkdir -p "$partial"
-      cp -R /app/prisma "$partial/prisma"
-      cp /app/prisma.config.ts "$partial/prisma.config.ts"
-      ln -s /app/node_modules "$partial/node_modules"
-      rm -rf "$partial/prisma/migrations/20260825230000_guard_retention_mutations"
-      cd "$partial"
-      node /app/node_modules/prisma/build/index.js migrate deploy --schema prisma/schema.prisma
-    '
+    --mount "type=bind,src=$TEMPORARY_DIR/pre-guard.mjs,dst=/run/cleanpay-pre-guard.mjs,readonly" \
+    --entrypoint node "$IMAGE" /run/cleanpay-pre-guard.mjs
   assert_sandbox_metadata "$RUNTIME_CONTAINER"
   test "$(docker inspect --format '{{.State.ExitCode}}' "$RUNTIME_CONTAINER")" = 0
   docker rm "$RUNTIME_CONTAINER" >/dev/null

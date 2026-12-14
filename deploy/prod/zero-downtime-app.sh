@@ -959,9 +959,9 @@ assert_no_pending_migrations() {
     --network none \
     --env-file "$MIGRATION_ENV_FILE" \
     --env CLEAN_PAY_RUNTIME_ROLE=migration \
-    --entrypoint /usr/bin/env \
+    --entrypoint node \
     "$TARGET_MIGRATION_IMAGE" \
-    node deploy/prod/validate-env.mjs \
+    deploy/prod/validate-env.mjs \
     || fail "migration image role environment validation failed"
 
   info "checking that the verified migration image has no pending Prisma migrations"

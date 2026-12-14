@@ -1,0 +1,14 @@
+# Test-only override; never referenced by the deployment compose file.
+services:
+  app:
+    volumes:
+      - "${CLEAN_PAY_RUNTIME_TEST_FIXTURES:?test path}/runtime-probe.mjs:/run/cleanpay-runtime-probe.mjs:ro"
+      - "${CLEAN_PAY_RUNTIME_TEST_FIXTURES:?test path}/mount-denial:/run/cleanpay-mount-denial:ro"
+  reconciliation-worker:
+    volumes:
+      - "${CLEAN_PAY_RUNTIME_TEST_FIXTURES:?test path}/runtime-probe.mjs:/run/cleanpay-runtime-probe.mjs:ro"
+      - "${CLEAN_PAY_RUNTIME_TEST_FIXTURES:?test path}/mount-denial:/run/cleanpay-mount-denial:ro"
+  retention-worker:
+    volumes:
+      - "${CLEAN_PAY_RUNTIME_TEST_FIXTURES:?test path}/runtime-probe.mjs:/run/cleanpay-runtime-probe.mjs:ro"
+      - "${CLEAN_PAY_RUNTIME_TEST_FIXTURES:?test path}/mount-denial:/run/cleanpay-mount-denial:ro"
