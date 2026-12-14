@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 const dockerignore = readFileSync(".dockerignore", "utf8");
 const dockerfile = readFileSync("Dockerfile", "utf8");
+const migrationLauncher = readFileSync("deploy/prod/start-migration.mjs", "utf8");
 const npmPolicy = readFileSync(".npmrc", "utf8");
 const devcontainerDockerfile = readFileSync(".devcontainer/Dockerfile", "utf8");
 const rootCompose = readFileSync("docker-compose.yml", "utf8");
@@ -88,7 +89,10 @@ describe("supply-chain boundary", () => {
     expect(dockerfile).toContain("AS migration");
     expect(dockerfile).toContain("AS runner");
     expect(dockerfile).toContain(
-      "['node_modules/prisma/build/index.js', 'validate']",
+      'RUN ["/nodejs/bin/node", "deploy/prod/start-migration.mjs", "--validate-build-schema"]',
+    );
+    expect(migrationLauncher).toContain(
+      '["node_modules/prisma/build/index.js", "validate"]',
     );
     expect(dockerfile.match(
       /COPY --chown=1001:1001 runtime\/database-pool\.mjs \.\/runtime\/database-pool\.mjs/gu,

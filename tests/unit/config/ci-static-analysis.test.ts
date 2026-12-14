@@ -56,10 +56,12 @@ describe("CI static-analysis boundary", () => {
     const development = readFileSync(".devcontainer/Dockerfile", "utf8");
     const combined = `${production}\n${development}`;
 
-    expect(combined.match(/# hadolint ignore=DL3008/gu)).toHaveLength(3);
+    expect(combined.match(/# hadolint ignore=DL3008/gu)).toHaveLength(2);
+    expect(production.match(/# hadolint ignore=DL3008/gu)).toHaveLength(1);
+    expect(production.slice(production.indexOf(" AS runtime-base"))).not.toMatch(/apt-get|hadolint ignore/);
     expect(combined).not.toMatch(/# hadolint (?:global )?ignore=(?!DL3008)/u);
     expect(development).toContain('SHELL ["/bin/bash", "-o", "pipefail", "-c"]');
-    expect(production.match(/digest-pinned Debian base/gu)).toHaveLength(2);
+    expect(production.match(/digest-pinned Debian base/gu)).toHaveLength(1);
     expect(development).toContain("never copied into production images");
   });
 });

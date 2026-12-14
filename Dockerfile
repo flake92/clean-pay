@@ -90,7 +90,7 @@ COPY --chown=1001:1001 deploy/prod/prisma-migration-status.mjs ./deploy/prod/pri
 COPY --chown=1001:1001 deploy/prod/start-migration.mjs ./deploy/prod/start-migration.mjs
 
 USER 1001:1001
-RUN ["/nodejs/bin/node", "-e", "const { spawnSync } = require('node:child_process'); const r = spawnSync(process.execPath, ['node_modules/prisma/build/index.js', 'validate'], { stdio: 'inherit', env: { ...process.env, DATABASE_URL: 'postgresql://build:build@127.0.0.1:5432/build' } }); if (r.error) throw r.error; process.exit(r.status ?? 1)"]
+RUN ["/nodejs/bin/node", "deploy/prod/start-migration.mjs", "--validate-build-schema"]
 CMD ["/nodejs/bin/node", "deploy/prod/start-migration.mjs"]
 
 FROM runtime-base AS runner

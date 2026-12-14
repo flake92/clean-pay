@@ -94,15 +94,18 @@ describe("production application drain preload", () => {
       "scripts/security/verify-app-graceful-request.mjs",
       "utf8",
     );
-    const start = readFileSync("deploy/prod/start.sh", "utf8");
+    const start = readFileSync("deploy/prod/start-application.mjs", "utf8");
 
     expect(dockerignore).toContain("!deploy/prod/application-drain-preload.cjs");
     expect(dockerfile).toContain(
-      "COPY --chown=cleanpay:nodejs deploy/prod/application-drain-preload.cjs ./deploy/prod/application-drain-preload.cjs",
+      "COPY --chown=1001:1001 deploy/prod/application-drain-preload.cjs ./deploy/prod/application-drain-preload.cjs",
     );
-    expect(start).toContain("${NODE_OPTIONS:+${NODE_OPTIONS} }--require=./deploy/prod/application-drain-preload.cjs");
+    expect(start).toContain('await import("./application-drain-preload.cjs")');
+    expect(start).not.toMatch(/process\.env\.NODE_OPTIONS\s*=/);
+    expect(start.indexOf("validate-env.mjs")).toBeLessThan(start.indexOf("application-drain-preload.cjs"));
     expect(start).not.toContain("NEXT_MANUAL_SIG_HANDLE");
-    expect(start).toContain("exec node server.js");
+    expect(start).toContain('await import("../../server.js")');
+    expect(start.indexOf("application-drain-preload.cjs")).toBeLessThan(start.indexOf("../../server.js"));
     expect(gracefulProbe).toContain('"--since"');
     expect(gracefulProbe).toContain('"--tail"');
     expect(gracefulProbe).toContain("active_requests=[1-9]\\d*");

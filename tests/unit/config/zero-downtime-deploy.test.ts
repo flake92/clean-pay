@@ -597,7 +597,10 @@ materialize_rollback_compatibility_environment \
     ]) {
       expect(migrationGuard).toContain(flag);
     }
-    expect(migrationGuard).toContain("node deploy/prod/validate-env.mjs");
+    const directExecEnv = migrationGuard.replace(/\\\r?\n[ \t]*/gu, " ").replace(/[ \t]+/gu, " ");
+    expect(directExecEnv).toContain(
+      '--entrypoint node "$TARGET_MIGRATION_IMAGE" deploy/prod/validate-env.mjs',
+    );
   });
 
   it("runs the migration status proof through the bootstrap verifier without a shell", () => {
