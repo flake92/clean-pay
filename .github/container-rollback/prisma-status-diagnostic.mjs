@@ -2,7 +2,7 @@
 
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
-import { userInfo } from "node:os";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -30,63 +30,34 @@ export async function proveNoPendingPrismaMigrations({
   execute = executePrismaMigrationStatus,
   verify = runDatabaseRoleProvisioning,
 } = {}) {
-  try {
-    await verify({ environment, mode: "verify" });
-    process.stderr.write("rollback_diagnostic stage=role_verified\n");
-  } catch (error) {
-    const code = typeof error?.code === "string" && /^[A-Z0-9]{5}$/.test(error.code)
-      ? error.code : "none";
-    const message = String(error?.message ?? "");
-    const category = /connect|authentication|password|socket/i.test(message) ? "database_connection"
-      : /privilege|role|policy|manifest|catalog|schema|migration/i.test(message) ? "role_or_catalog"
-      : "other";
-    process.stderr.write(`rollback_diagnostic stage=role_rejected category=${category} SQLSTATE=${code}\n`);
-    throw error;
-  }
+  await verify({ environment, mode: "verify" });
   const childEnvironment = createPrismaMigrationStatusEnvironment(environment);
+  await execute(childEnvironment);
+}
+
+// Distroless uses the existing numeric service UID, not a passwd entry.
+// Use an empty HOME for exactly the Prisma subprocess and never inherit one.
+export async function withIsolatedPrismaHome(environment, run) {
+  const home = mkdtempSync(path.join(process.platform === "linux" ? "/tmp" : tmpdir(), "cleanpay-prisma-status-"));
   try {
-    await execute(childEnvironment, "baseline");
-  } catch (baselineFailure) {
-    let accountAvailable = false;
-    try { userInfo(); accountAvailable = true; } catch { /* numeric container UID may have no passwd entry */ }
-    process.stderr.write(`rollback_environment_ab user_entry=${accountAvailable?"yes":"no"}\n`);
-    const home = mkdtempSync("/tmp/cleanpay-prisma-ab-");
-    const trustedPath = "/nodejs/bin:/usr/bin:/bin";
-    try {
-      const variants = [
-        ["home_only", { HOME: home }],
-        ["path_only", { PATH: trustedPath }],
-        ["home_and_path", { HOME: home, PATH: trustedPath }],
-      ];
-      for (const [variant, additions] of variants) {
-        try {
-          await execute(Object.freeze({ ...childEnvironment, ...additions }), variant);
-          process.stderr.write(`rollback_environment_ab variant=${variant} status=passed\n`);
-        } catch {
-          process.stderr.write(`rollback_environment_ab variant=${variant} status=failed\n`);
-        }
-      }
-    } finally {
-      rmSync(home, { recursive: true, force: true });
-    }
-    // Report probes only. This diagnostic must not bypass the original gate.
-    throw baselineFailure;
+    return await run(Object.freeze({ ...environment, HOME: home }));
+  } finally {
+    rmSync(home, { force: true, recursive: true });
   }
 }
 
-function executePrismaMigrationStatus(environment, variant = "baseline") {
+function executePrismaMigrationStatus(environment) {
+  return withIsolatedPrismaHome(environment, spawnPrismaMigrationStatus);
+}
+
+function spawnPrismaMigrationStatus(environment) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [prismaCli, "migrate", "status"], {
       cwd: repositoryRoot,
       env: environment,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: "ignore",
       windowsHide: true,
     });
-    let captured = "";
-    for (const stream of [child.stdout, child.stderr]) {
-      stream.setEncoding("utf8");
-      stream.on("data", (chunk) => { captured = (captured + chunk).slice(-65536); });
-    }
     let settled = false;
     const forwardedSignals = ["SIGINT", "SIGTERM"];
     const forward = (signal) => {
@@ -110,21 +81,7 @@ function executePrismaMigrationStatus(environment, variant = "baseline") {
       settled = true;
       cleanup();
       if (code === 0 && signal === null) resolve();
-      else {
-        const prismaCodes = [...new Set(captured.match(/\bP[0-9]{4}\b/g) ?? [])].slice(0, 8);
-        const type = /uv_os_homedir|homedir|Could not determine (the )?home directory|HOME is not set/i.test(captured)
-          ? "home_unavailable" : /uv_os_get_passwd|getpwuid|userInfo/i.test(captured)
-          ? "user_entry_unavailable" : /cannot find module|ERR_MODULE_NOT_FOUND|export condition/i.test(captured)
-          ? "module_resolution" : /schema engine|engine binary|libssl|error while loading shared libraries/i.test(captured)
-          ? "engine_start" : /self.signed certificate|unable to verify|UNABLE_TO_VERIFY_LEAF_SIGNATURE/i.test(captured)
-          ? "tls_certificate" : /not yet been applied|histories diverge|not in local migrations/i.test(captured)
-          ? "migration_history" : /EACCES|EROFS|permission denied|read-only file system/i.test(captured)
-          ? "filesystem_permissions" : /failed|error/i.test(captured) ? "reported_error" : "no_public_category";
-        const codes = [...new Set(captured.match(/\b(?:ENOENT|ENOTFOUND|EACCES|EROFS|ERR_[A-Z_]+|EAI_AGAIN|ECONNREFUSED|ECONNRESET)\b/g) ?? [])]
-          .filter((code)=>code.length<40).slice(0,8);
-        process.stderr.write(`rollback_diagnostic stage=prisma_rejected variant=${variant} exit=${Number.isInteger(code)?code:"none"} category=${type} prisma_codes=${prismaCodes.join(",")||"none"} runtime_codes=${codes.join(",")||"none"}\n`);
-        reject(new Error("Prisma migration status did not pass."));
-      }
+      else reject(new Error("Prisma migration status did not pass."));
     });
   });
 }
