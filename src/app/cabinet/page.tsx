@@ -119,6 +119,7 @@ async function CabinetProfile({ searchParams }: { searchParams: CabinetSearch })
 
   if (!await hasPreviewSession()) notFound();
   return <NativeConnectPreview showLegacyArchive={process.env.NODE_ENV !== "production" && process.env.CLEAN_PAY_V1_ARCHIVE_STAGING === "true"}
+    showDevices={process.env.NODE_ENV !== "production" && process.env.CLEAN_PAY_V1_SUBSCRIPTION_DEVICES === "true"}
     showPaymentPreview={process.env.CLEAN_PAY_V1_PAYMENT_HISTORY === "true"}
     showLimits={process.env.CLEAN_PAY_V1_SUBSCRIPTION_GRACE_LIMITS === "true"}
     showBasePrices={nativeBasePricePreviewEnabled(process.env)}

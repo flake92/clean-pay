@@ -10,6 +10,7 @@ import { decodeNativePaymentPreview, type NativePaymentPreview } from "./native-
 
 import { decodeBaseOfferPreview, decodeBaseQuotePreview, decodeChangeQuotePreview, type BaseOffer, type BaseQuote, type ChangeQuote } from "./native-base-price-view";
 
+import { decodeNativeDevices, type NativeDevice } from "./native-device-view";
 import { NativeNamePreview } from "./native-name-preview";
 import { NativeReferralPreviewSection } from "./native-referral-preview";
 
@@ -18,7 +19,7 @@ const connectPath = listPath + "/connect";
 const sessionPath = "/auth/v1/session";
 const listError = "Не удалось загрузить список подписок.";
 const connectError = "Ссылка для этой подписки недоступна.";
-type RequestKind = "list" | "connect" | "history" | "archive" | "base-catalog" | "base-quote" | "logout";
+type RequestKind = "list" | "connect" | "history" | "archive" | "devices" | "base-catalog" | "base-quote" | "logout";
 type Operation = { controller: AbortController; kind: RequestKind };
 type Revealed = { id: number; url: string };
 
@@ -26,7 +27,7 @@ function nativeRequest(path: string, method: "POST" | "DELETE", signal: AbortSig
   return fetch(path, { method, signal, redirect: "error", cache: "no-store", credentials: "same-origin" });
 }
 
-export function NativeConnectPreview({ showPaymentPreview = false, showLegacyArchive = false, showLimits = false, showBasePrices = false, showRenewalPrices = false, showChangePrices = false, showName = false, showReferralSummary = false }: { showPaymentPreview?: boolean; showLegacyArchive?: boolean; showLimits?: boolean; showBasePrices?: boolean; showRenewalPrices?: boolean; showChangePrices?: boolean; showName?: boolean; showReferralSummary?: boolean } = {}) {
+export function NativeConnectPreview({ showPaymentPreview = false, showLegacyArchive = false, showLimits = false, showBasePrices = false, showRenewalPrices = false, showChangePrices = false, showName = false, showReferralSummary = false, showDevices = false }: { showPaymentPreview?: boolean; showLegacyArchive?: boolean; showLimits?: boolean; showBasePrices?: boolean; showRenewalPrices?: boolean; showChangePrices?: boolean; showName?: boolean; showReferralSummary?: boolean; showDevices?: boolean } = {}) {
   const operation = useRef<Operation | null>(null);
   const showing = useRef<Revealed | null>(null);
   const [listObservedAt, setListObservedAt] = useState(0);
@@ -35,6 +36,8 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLegacyArc
   const [pending, setPending] = useState<RequestKind | null>("list");
   const [message, setMessage] = useState("");
   const [closed, setClosed] = useState(false);
+  const [devices, setDevices] = useState<{ id: number; items: NativeDevice[] } | null>(null);
+  const [deviceError, setDeviceError] = useState<number | null>(null);
   const [history, setHistory] = useState<NativePaymentPreview | null>(null);
   const [archive, setArchive] = useState<LegacyPaymentPreview | null>(null);
   const [archiveUnavailable, setArchiveUnavailable] = useState(false);
@@ -52,14 +55,21 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLegacyArc
     return next;
   }
 
+  function startFromAction(kind: Exclude<RequestKind, "list">) {
+    setDevices(null); setDeviceError(null);
+    return start(kind);
+  }
+
   function current(next: Operation) {
     return operation.current === next && !next.controller.signal.aborted;
   }
 
   useEffect(() => {
-    setArchive(null); setArchiveUnavailable(false);
     const next = start("list");
     void (async () => {
+      await Promise.resolve();
+      if (!current(next)) return;
+      setArchive(null); setArchiveUnavailable(false); setDevices(null); setDeviceError(null);
       try {
         const response = await nativeRequest(listPath, "POST", next.controller.signal);
         const decoded = response.ok ? decodeOwnedConnectionRows(await response.json(), showLimits) : null;
@@ -85,9 +95,10 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLegacyArc
 
   useEffect(() => {
     function discardPrivateDestination() {
+      setDevices(null); setDeviceError(null);
       setBaseCatalog(null); setBaseQuote(null); setRenewalCatalog(null); setChangeCatalog(null); setChangeQuote(null);
       setHistory(null); setArchive(null); setArchiveUnavailable(false);
-      if (operation.current?.kind === "connect" || operation.current?.kind === "history" || operation.current?.kind === "archive" || operation.current?.kind === "base-catalog" || operation.current?.kind === "base-quote") {
+      if (operation.current?.kind === "connect" || operation.current?.kind === "history" || operation.current?.kind === "archive" || operation.current?.kind === "devices" || operation.current?.kind === "base-catalog" || operation.current?.kind === "base-quote") {
         operation.current.controller.abort();
         operation.current = null;
         setPending(null);
@@ -116,7 +127,7 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLegacyArc
 
   async function reveal(row: ConnectionRow) {
     if (closed || pending || !selectableConnection(row, listObservedAt)) return;
-    const next = start("connect");
+    const next = startFromAction("connect");
     showing.current = null; setPending("connect"); setRevealed(null); setMessage("");
     try {
       const result = await nativeRequest(connectPath + "?subscription_id=" + row.id, "POST", next.controller.signal);
@@ -153,9 +164,34 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLegacyArc
     }
   }
 
+  async function loadDevices(row: ConnectionRow) {
+    if (!showDevices || closed || pending || operation.current || document.visibilityState !== "visible"
+      || row.id > 2147483647 || !rows?.includes(row) || !selectableConnection(row, listObservedAt)) return;
+    const next = startFromAction("devices");
+    setDevices(null); setDeviceError(null); setPending("devices"); setMessage("");
+    try {
+      const response = await nativeRequest(listPath + "/devices?subscription_id=" + row.id, "POST",
+        AbortSignal.any([next.controller.signal, AbortSignal.timeout(8_000)]));
+      const safe = response.status === 200 ? decodeNativeDevices(await response.json()) : null;
+      if (!current(next) || document.visibilityState !== "visible") return;
+      if (response.status === 401) {
+        setRows(null); setClosed(true); setHistory(null); setArchive(null); setArchiveUnavailable(false);
+        setBaseCatalog(null); setBaseQuote(null); setRenewalCatalog(null); setChangeCatalog(null); setChangeQuote(null);
+        showing.current = null; setRevealed(null);
+        setMessage("Сеанс завершён. Войдите снова.");
+      } else if (safe && selectableConnection(row, listObservedAt)) setDevices({ id: row.id, items: safe });
+      else setDeviceError(row.id);
+    } catch {
+      if (current(next) && document.visibilityState === "visible") setDeviceError(row.id);
+    } finally {
+      if (current(next)) { operation.current = null; setPending(null); }
+    }
+  }
+
+
   async function loadHistory() {
     if (!showPaymentPreview || closed || pending) return;
-    const next = start("history");
+    const next = startFromAction("history");
     setHistory(null); setArchive(null); setArchiveUnavailable(false);
     setPending("history");
     setMessage("");
@@ -181,7 +217,7 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLegacyArc
 
   async function loadLegacyArchive() {
     if (!showLegacyArchive || closed || pending || operation.current || document.visibilityState !== "visible") return;
-    const next = start("archive");
+    const next = startFromAction("archive");
     setArchive(null); setArchiveUnavailable(false); setPending("archive");
     try {
       const result = await nativeRequest(sessionPath + "/legacy-transactions", "POST",
@@ -213,7 +249,7 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLegacyArc
       : renewing ? (renewalCatalog?.renewId === renewId ? renewalCatalog.catalog : null) : baseCatalog;
     if (offer && !available?.offers.includes(offer)) return;
     const kind = offer ? "base-quote" : "base-catalog";
-    const next = start(kind);
+    const next = startFromAction(kind);
     setPending(kind);
     setBaseQuote(null);
     setChangeQuote(null);
@@ -279,7 +315,7 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLegacyArc
   }
 
   async function closeSession() {
-    const next = start("logout");
+    const next = startFromAction("logout");
     setBaseCatalog(null); setBaseQuote(null); setRenewalCatalog(null); setChangeCatalog(null); setChangeQuote(null);
     setHistory(null); setArchive(null); setArchiveUnavailable(false);
     showing.current = null; setPending("logout"); setRevealed(null); setRows(null); setClosed(true); setMessage("");
@@ -302,6 +338,7 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLegacyArc
     {!closed && showReferralSummary ? <NativeReferralPreviewSection /> : null}
     {showLimits ? <p>Докупка трафика и устройств в этом режиме недоступна.</p> : null}
     <button type="button" disabled={pending === "logout"} onClick={closeSession}>Выйти</button>
+    {pending === "devices" ? <p role="status">Загрузка устройств…</p> : null}
     {pending === "list" ? <p role="status">Загрузка подписок…</p> : null}
     {message ? <p role="status">{message}</p> : null}
     {!closed && rows ? <section aria-label="Подписки">
@@ -312,6 +349,17 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLegacyArc
         {selectableConnection(row, listObservedAt) ? <button type="button" disabled={pending !== null}
           aria-label={"Получить ссылку для подписки №"+row.id} onClick={()=>reveal(row)}>Получить ссылку</button>
           : <span>Подключение недоступно</span>}
+        {showDevices && row.id <= 2147483647 && selectableConnection(row, listObservedAt) ?
+          <button type="button" disabled={pending !== null} onClick={() => loadDevices(row)}
+            aria-label={"Устройства подписки №" + row.id}>Показать устройства</button> : null}
+        {showDevices && deviceError === row.id ? <p role="status">Не удалось загрузить устройства.</p> : null}
+        {showDevices && devices?.id === row.id ? <section aria-label={"Устройства подписки №" + row.id}>
+          <h3>Устройства</h3>
+          {devices.items.length === 0 ? <p>Нет зарегистрированных устройств.</p> : <ul>
+            {devices.items.map((device, index) => <li key={index}>{device.label}{device.detail ? " · " + device.detail : ""}</li>)}
+          </ul>}
+        </section> : null}
+
         {revealed?.id === row.id ? <p>
           <a href={revealed.url} target="_blank" rel="noreferrer noopener" referrerPolicy="no-referrer">Открыть ссылку</a>{" "}
           <button type="button" onClick={()=>copy(revealed)}>Скопировать ссылку</button>
