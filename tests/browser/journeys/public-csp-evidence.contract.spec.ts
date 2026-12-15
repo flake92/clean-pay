@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { assertStaticCspSidecarContract } from "../console-policy";
+import {
+  assertStaticCspSidecarContract,
+  projectCandidateOfflineCspObservations,
+} from "../console-policy";
 import {
   assertCandidateOfflineCompilerEvidence,
   isAnonymousInstallHarnessWarning,
@@ -29,6 +32,22 @@ test("candidate offline requires exact compiler shape and every real blocked scr
   expect(() => assertCandidateOfflineCompilerEvidence(
     [...scripts.slice(0, 7), { ...scripts[7], text: scripts[7].text + ";0" }], fingerprints,
   )).toThrow("does not match");
+});
+
+test("candidate offline ignores only arrival interleaving of verified CSP observations", () => {
+  const shuffled = [...events(12, 8)].reverse().map(({ kind }, order) => ({ kind, order }));
+  expect(() => assertStaticCspSidecarContract("/offline", shuffled, "candidate", [scripts, fingerprints]))
+    .not.toThrow();
+  expect(projectCandidateOfflineCspObservations(shuffled)).toEqual(events(12, 8));
+  expect(() => assertStaticCspSidecarContract(
+    "/offline", [...shuffled.slice(0, -1), { ...shuffled[19], order: 0 }],
+    "candidate", [scripts, fingerprints],
+  )).toThrow("consecutive observation indexes");
+  expect(() => assertStaticCspSidecarContract("/offline", events(11, 9), "candidate", [scripts, fingerprints]))
+    .toThrow("exactly 12");
+  const shuffledBaseline = [...events(12, 2)].reverse().map(({ kind }, order) => ({ kind, order }));
+  expect(() => assertStaticCspSidecarContract("/offline", shuffledBaseline, "baseline"))
+    .toThrow("capture order");
 });
 
 test("candidate install expects no blocked scripts, while baseline remains pinned", () => {

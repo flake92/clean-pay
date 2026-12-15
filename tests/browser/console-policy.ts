@@ -266,6 +266,19 @@ export function staticCspInlineFingerprints(page: Page) {
   return [...(stateByPage.get(page)?.blockedInlineHashes ?? [])];
 }
 
+// The verified compiler emits interleaved inline and external chunks.
+// Keep a stable projection for quorum without equating old and new builds.
+export function projectCandidateOfflineCspObservations<T extends { kind: string; order: number }>(
+  evidence: readonly T[],
+) {
+  return evidence.map((entry) => ({
+    entry,
+    key: (entry.kind === "blocked-static-chunk" ? "0:" : "1:")
+      + JSON.stringify({ ...entry, order: 0 }),
+  })).sort((left, right) => left.key < right.key ? -1 : left.key > right.key ? 1 : 0)
+    .map(({ entry }, order) => ({ ...entry, order }));
+}
+
 export function assertStaticCspSidecarContract(
   pathname: string,
   evidence: Array<{ kind: string; order: number }>,
@@ -297,10 +310,12 @@ export function assertStaticCspSidecarContract(
     ...Array<string>(12).fill("blocked-static-chunk"),
     ...Array<string>(candidateOffline ? 8 : 2).fill("blocked-inline-script"),
   ];
+  const orderedEvidence = candidateOffline
+    ? projectCandidateOfflineCspObservations(evidence)
+    : evidence;
   const exact = evidence.length === expectedKinds.length
-    && evidence.every((entry, index) => (
-      entry.order === index && entry.kind === expectedKinds[index]
-    ));
+    && evidence.every((entry, index) => entry.order === index)
+    && orderedEvidence.every((entry, index) => entry.kind === expectedKinds[index]);
   if (!exact) {
     const boundedCount = (kind: string) => Math.min(
       999, evidence.filter((entry) => entry.kind === kind).length,
@@ -311,10 +326,15 @@ export function assertStaticCspSidecarContract(
         + boundedCount("blocked-static-chunk") + " "
         + boundedCount("blocked-inline-script") + "."
       : "";
+    if (candidateOffline) {
+      throw new Error(
+        "Candidate offline CSP evidence must include exactly 12 blocked external chunks "
+        + "and 8 verified inline scripts with consecutive observation indexes." + observation,
+      );
+    }
     throw new Error(
       `Static CSP evidence for ${pathname} must contain exactly 12 blocked `
-      + "chunks followed by " + (candidateOffline ? "8" : "2")
-      + " blocked inline scripts in capture order." + observation,
+      + "chunks followed by 2 blocked inline scripts in capture order." + observation,
     );
   }
 }

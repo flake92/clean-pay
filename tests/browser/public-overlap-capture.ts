@@ -7,6 +7,7 @@ import {
   assertStaticCspSidecarContract,
   consoleBaselineEvidence,
   registerBaselineReconciliation,
+  projectCandidateOfflineCspObservations,
   staticCspConsoleSidecarEvidence,
   staticCspInlineFingerprints,
 } from "./console-policy";
@@ -338,7 +339,9 @@ async function registerPublicOverlapRoleArtifacts(options: {
         baselineCommit: BEHAVIORAL_BASELINE_COMMIT,
         project: testInfo.project.name,
         route: { id: route.id, kind: route.kind },
-        normalizedStaticCspViolations,
+        normalizedStaticCspViolations: pathname === "/offline" && ownership.receipt.role === "candidate"
+          ? projectCandidateOfflineCspObservations(normalizedStaticCspViolations)
+          : normalizedStaticCspViolations,
       }, null, 2)}\n`, "utf8");
     }));
     const consoleSidecar = requireExactProcessBytesAgreement(
