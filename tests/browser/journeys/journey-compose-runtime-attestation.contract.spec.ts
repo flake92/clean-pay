@@ -77,11 +77,15 @@ test("attests the shell-free observer mount using the exact Node digest command"
     expect(args.slice(0, 5)).toEqual(["container", "exec", input.container.Id, "node", "-e"]);
     expect(args.slice(6)).toEqual(["--", input.destination]);
     expect(maximum).toBe(4096);
-    const observed = await runJourneyDockerCommand(args, maximum, {}, {
-      spawnProcess: (_program, _args, options) => spawn(
-        process.execPath, ["-e", args[5], "--", source], options,
-      ),
+    const spawnProcess = new Proxy(spawn, {
+      apply(target, receiver, invocation) {
+        expect(invocation.slice(0, 2)).toEqual(["docker", args]);
+        return Reflect.apply(target, receiver, [
+          process.execPath, ["-e", args[5], "--", source], invocation[2],
+        ]);
+      },
     });
+    const observed = await runJourneyDockerCommand(args, maximum, {}, { spawnProcess });
     expect(observed).toBe(expectedSha256);
     return observed;
   };
