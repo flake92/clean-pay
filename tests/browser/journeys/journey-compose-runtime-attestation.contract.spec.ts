@@ -87,9 +87,15 @@ test("isolates journey health cadence while preserving and attesting the product
   const overlayHealth = overlay.split("    healthcheck:\n")[1].split(/\n    [a-z_]+:/)[0];
   expect(overlayHealth.trim().split("\n").map((line) => line.trim()))
     .toEqual(["interval: 1h", "start_interval: 1s"]);
-  const testLine = production.split("\n").find((line) => line.trim().startsWith("test: "))!;
-  const command = JSON.parse(testLine.trim().slice("test: ".length)) as string[];
-  expect(command[1]).toContain("/api/internal/health/readiness");
+  const readinessCommand = (app: string) => {
+    const testLine = app.split("\n").find((line) => line.trim().startsWith("test: "))!;
+    return JSON.parse(testLine.trim().slice("test: ".length)) as string[];
+  };
+  const command = readinessCommand(production);
+  expect(readinessCommand(deployedProduction)).toEqual(command);
+  expect(command.slice(0, 3)).toEqual(["CMD", "node", "-e"]);
+  expect(command).toHaveLength(4);
+  expect(command[3]).toContain("/api/internal/health/readiness");
   const fixture = runtimeFixture();
   fixture.compose.services.app.healthcheck = {
     test: command, interval: "1h", start_interval: "1s", start_period: "30s", timeout: "12s", retries: 20,
