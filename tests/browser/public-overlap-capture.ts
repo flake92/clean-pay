@@ -8,6 +8,7 @@ import {
   consoleBaselineEvidence,
   registerBaselineReconciliation,
   staticCspConsoleSidecarEvidence,
+  staticCspInlineFingerprints,
 } from "./console-policy";
 import { projectCharacterizationManifestBytesForComparison } from "./comparison-projection";
 import type {
@@ -311,10 +312,20 @@ function registerPublicOverlapRoleArtifacts(options: {
     const consoleSidecars = await Promise.all(samples.map(async (_sample, processIndex) => {
       const page = pages[processIndex]?.page as Page;
       const normalizedStaticCspViolations = staticCspConsoleSidecarEvidence(page);
+      const pathname = new URL(route.requestPath, applicationOrigin).pathname;
+      const offlineCompilerEvidence = pathname === "/offline" && ownership.receipt.role === "candidate"
+        ? [await page.locator("script:not([src])").evaluateAll((scripts) => (
+          scripts.length === 8 ? scripts.map((node) => {
+            const script = node as HTMLScriptElement;
+            return { id: script.id, nonce: script.nonce, text: (script.textContent ?? "").slice(0, 131_073) };
+          }) : []
+        )), staticCspInlineFingerprints(page)] as const
+        : undefined;
       assertStaticCspSidecarContract(
-        new URL(route.requestPath, applicationOrigin).pathname,
+        pathname,
         normalizedStaticCspViolations,
         ownership.receipt.role,
+        offlineCompilerEvidence ? [...offlineCompilerEvidence] : undefined,
       );
       return Buffer.from(`${JSON.stringify({
         schemaVersion: 1,

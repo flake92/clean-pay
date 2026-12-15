@@ -10,6 +10,7 @@ import {
 } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { isAnonymousInstallHarnessWarning } from "./public-csp-evidence";
 
 import {
   consoleDiagnostic,
@@ -286,7 +287,7 @@ export const test = playwrightTest.extend<BrowserFixtures, BrowserWorkerFixtures
         const page = await context.newPage();
         replayGuard.bindPrimaryPage(page);
         pages[processIndex] = { page, replayGuard };
-        guards[processIndex] = guardPage(page, applicationOrigin);
+        guards[processIndex] = guardPage(page, applicationOrigin, rendererPolicy === "live-overlap");
       }
       await provide(pages as [
         CharacterizationGuardedPage,
@@ -425,7 +426,7 @@ export const test = playwrightTest.extend<BrowserFixtures, BrowserWorkerFixtures
           pages[role] = entry;
           guarded.push({
             entry,
-            guard: guardPage(page, applicationOrigin),
+            guard: guardPage(page, applicationOrigin, rendererPolicy === "live-overlap"),
             processIndex,
             role,
           });
@@ -545,11 +546,17 @@ export const test = playwrightTest.extend<BrowserFixtures, BrowserWorkerFixtures
   },
 });
 
-function guardPage(page: Page, applicationOrigin: string): PageGuard {
+function guardPage(page: Page, applicationOrigin: string, liveReplay = false): PageGuard {
   initializeConsolePolicy(page);
   const consoleMessages: ReturnType<typeof consoleDiagnostic>[] = [];
   const pageErrors: ReturnType<typeof pageErrorDiagnostic>[] = [];
+  let observedInstallHarnessWarning = false;
   const onConsole = (message: ConsoleMessage) => {
+    if (!observedInstallHarnessWarning
+      && isAnonymousInstallHarnessWarning(liveReplay, page.url(), message.type(), message.text())) {
+      observedInstallHarnessWarning = true;
+      return;
+    }
     const location = message.location();
     const diagnostic = consoleDiagnostic({
       type: message.type(),

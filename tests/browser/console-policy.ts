@@ -1,7 +1,9 @@
 import type { Page } from "@playwright/test";
+import { assertCandidateOfflineCompilerEvidence } from "./public-csp-evidence";
 
 import type { consoleDiagnostic } from "./network-recorder";
 import {
+  blockedInlineScriptSha256,
   normalizeStaticRouteCspConsole,
   type NormalizedStaticRouteCspViolation,
 } from "./csp-console-normalizer";
@@ -21,6 +23,7 @@ type ConsolePolicyState = {
     finished: boolean;
     observed: JourneyOfflineFallbackDiagnostic[];
   };
+  blockedInlineHashes: string[];
   pendingBaselineReconciliations: Array<() => Promise<void>>;
 };
 
@@ -48,6 +51,7 @@ export function initializeConsolePolicy(page: Page) {
     observedExpected: [],
     normalizedStaticCsp: [],
     offlineFallback: { active: false, finished: false, observed: [] },
+    blockedInlineHashes: [],
     pendingBaselineReconciliations: [],
   };
   stateByPage.set(page, state);
@@ -199,6 +203,11 @@ export function acceptNormalizedStaticCspDiagnostic(options: {
     text: options.rawText,
   });
   if (!normalized) return false;
+  if (normalized.kind === "blocked-inline-script") {
+    const hash = blockedInlineScriptSha256(options.rawText);
+    if (!hash) return false;
+    state.blockedInlineHashes.push(hash);
+  }
   state.normalizedStaticCsp.push({
     ...normalized,
     order: state.normalizedStaticCsp.length,
@@ -253,10 +262,15 @@ export function staticCspConsoleSidecarEvidence(page: Page) {
   return state ? [...state.normalizedStaticCsp] : [];
 }
 
+export function staticCspInlineFingerprints(page: Page) {
+  return [...(stateByPage.get(page)?.blockedInlineHashes ?? [])];
+}
+
 export function assertStaticCspSidecarContract(
   pathname: string,
   evidence: Array<{ kind: string; order: number }>,
   role?: "baseline" | "candidate",
+  offlineCompilerEvidence?: Parameters<typeof assertCandidateOfflineCompilerEvidence>,
 ) {
   const staticRoute = pathname === "/install" || pathname === "/offline";
   if (!staticRoute) {
@@ -266,9 +280,22 @@ export function assertStaticCspSidecarContract(
     return;
   }
 
+  // Legacy install was static, while the candidate serves the install button
+  // with a request nonce. The candidate must not have any CSP blocks here.
+  if (pathname === "/install" && role === "candidate") {
+    if (evidence.length !== 0) throw new Error("Candidate install must not have blocked scripts.");
+    return;
+  }
+  const candidateOffline = pathname === "/offline" && role === "candidate";
+  if (candidateOffline) {
+    if (!offlineCompilerEvidence) {
+      throw new Error("Candidate offline compiler provenance evidence is missing.");
+    }
+    assertCandidateOfflineCompilerEvidence(...offlineCompilerEvidence);
+  }
   const expectedKinds = [
     ...Array<string>(12).fill("blocked-static-chunk"),
-    ...Array<string>(2).fill("blocked-inline-script"),
+    ...Array<string>(candidateOffline ? 8 : 2).fill("blocked-inline-script"),
   ];
   const exact = evidence.length === expectedKinds.length
     && evidence.every((entry, index) => (
@@ -286,7 +313,8 @@ export function assertStaticCspSidecarContract(
       : "";
     throw new Error(
       `Static CSP evidence for ${pathname} must contain exactly 12 blocked `
-      + "chunks followed by 2 blocked inline scripts in capture order." + observation,
+      + "chunks followed by " + (candidateOffline ? "8" : "2")
+      + " blocked inline scripts in capture order." + observation,
     );
   }
 }

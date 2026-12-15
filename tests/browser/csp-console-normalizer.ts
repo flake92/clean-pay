@@ -132,6 +132,14 @@ function normalizeBlockedChunk(
   };
 }
 
+export function blockedInlineScriptSha256(text: string): string | null {
+  if (!text.startsWith(inlinePrefix) || !text.endsWith(inlineSuffix)) return null;
+  const separatorIndex = text.indexOf(inlineSeparator, inlinePrefix.length);
+  if (separatorIndex === -1) return null;
+  const hash = text.slice(separatorIndex + inlineSeparator.length, -inlineSuffix.length);
+  return /^[A-Za-z0-9+/]{43}=$/.test(hash) ? hash : null;
+}
+
 function normalizeBlockedInlineScript(
   text: string,
 ): NormalizedStaticRouteCspViolation | null {
