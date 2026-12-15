@@ -1,0 +1,318 @@
+name: Production-image browser journey (isolated fixtures)
+'on':
+  push:
+    branches:
+    - migration/remnashop-v1.1-remnawave-3.4
+    paths:
+    - .github/workflows/production-image-browser-fixture.yml
+permissions:
+  contents: read
+concurrency:
+  group: production-image-browser-fixture-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  production-image-browser-journey:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      NEXT_PUBLIC_APP_URL: https://pay.ci.clean-pay.dev
+      NEXT_PUBLIC_BRAND_NAME: Clean Pay
+      NEXT_PUBLIC_BRAND_LOGO_URL: /clean-pay-logo.png
+      TURNSTILE_ENABLED: 'true'
+      TURNSTILE_SITE_KEY: 0x4AAAAABrowserJourneyOnly8Wp4Jz7Lc2
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      with:
+        node-version-file: .node-version
+        cache: npm
+    - name: Require the containerd image identity store
+      shell: bash
+      run: |
+        daemon_config="$(mktemp)"
+        trap 'rm -f "$daemon_config"' EXIT
+        if sudo test -f /etc/docker/daemon.json; then
+          sudo cat /etc/docker/daemon.json \
+            | jq '.features = ((.features // {}) + {"containerd-snapshotter": true})' \
+            > "$daemon_config"
+        else
+          printf '{}\n' \
+            | jq '.features = {"containerd-snapshotter": true}' \
+            > "$daemon_config"
+        fi
+        sudo install -o root -g root -m 0600 "$daemon_config" /etc/docker/daemon.json
+        sudo systemctl restart docker
+        for attempt in $(seq 1 30); do
+          if docker info >/dev/null 2>&1; then
+            break
+          fi
+          if test "$attempt" -eq 30; then
+            echo 'Docker did not become ready after enabling the containerd image store.' >&2
+            exit 1
+          fi
+          sleep 1
+        done
+        docker info --format '{{json .DriverStatus}}' \
+          | grep --fixed-strings '"driver-type","io.containerd.snapshotter.v1"'
+    - name: Prove the capless observer fixture reaches its bounded failure mapping
+      shell: bash
+      run: |
+        fixture_root="$(mktemp -d)"
+        fixture_file="$fixture_root/db-observer-provision.sh"
+        cleanup_fixture() {
+          rm -f "$fixture_file"
+          rmdir "$fixture_root"
+        }
+        trap cleanup_fixture EXIT
+        install -m 0444 tests/browser/journeys/db-observer-provision.sh "$fixture_file"
+        set +e
+        docker run --rm \
+          --network none \
+          --read-only \
+          --cap-drop ALL \
+          --security-opt no-new-privileges:true \
+          --pids-limit 32 \
+          --memory 128m \
+          --tmpfs /tmp:rw,noexec,nosuid,nodev,size=8m,mode=1777 \
+          --entrypoint /bin/sh \
+          --env CLEAN_PAY_BROWSER_DB_SCOPE=clean-pay-browser-journey-ci-mode-proof \
+          --env CLEAN_PAY_BROWSER_DB_OBSERVER_USER=clean_pay_browser_observer \
+          --env CLEAN_PAY_BROWSER_DB_OBSERVER_PASSWORD=browser-journey-database-browser-observer-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+          --env PGHOST=postgres \
+          --env PGPORT=5432 \
+          --env PGDATABASE=clean_pay \
+          --env PGUSER=clean_pay_bootstrap \
+          --env PGPASSWORD=synthetic \
+          --volume "$fixture_file:/fixture/db-observer-provision.sh:ro" \
+          postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73 \
+          /fixture/db-observer-provision.sh \
+          >/dev/null 2>&1
+        status=$?
+        set -e
+        test "$status" -eq 20
+    - name: Install locked dependencies and pinned Chromium
+      run: |
+        npm ci
+        node node_modules/playwright/cli.js install chromium
+        node --input-type=module <<'NODE'
+        import { chromium } from "playwright";
+        const browser = await chromium.launch({ headless: true });
+        await browser.close();
+        NODE
+    - name: Derive the unique live-pair capture identity
+      id: capture_identity
+      run: |
+        capture_id="$(printf '%s' "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$GITHUB_SHA" \
+          | sha256sum | cut -c 1-16)"
+        printf '%s\n' "$capture_id" | grep -Eq '^[0-9a-f]{16}$'
+        printf 'CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID=%s\n' "$capture_id" >> "$GITHUB_ENV"
+    - name: Prepare immutable live-pair capture ownership
+      id: preparation_phase
+      run: |
+        node tests/browser/journeys/run-production-image-live-overlap.mjs run \
+          --capture-id "$CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID" \
+          --candidate-revision "$GITHUB_SHA" \
+          --temporary-root "$RUNNER_TEMP" \
+          --phase preparation
+    - name: Verify v6 identity and fixture contracts
+      shell: bash
+      run: |
+        mkdir -p test-results/repair-contract
+        printf '%s\n' 'repair-contract is NOT full CI or an application lifecycle result' > test-results/repair-contract/scope.txt
+        node --test --test-reporter=tap tests/browser/journeys/ci-v6-regressions.test.mjs | tee test-results/repair-contract/v6-tests.tap
+        node --input-type=module <<'NODE'
+        import assert from 'node:assert/strict';
+        import { readFileSync } from 'node:fs';
+        const tap = readFileSync('test-results/repair-contract/v6-tests.tap', 'utf8');
+        for (const line of ['# tests 30', '# pass 30', '# fail 0', '# cancelled 0', '# skipped 0', '# todo 0']) {
+          assert.ok(tap.split(/\r?\n/).includes(line), `Missing exact test summary: ${line}`);
+        }
+        console.log('V6_CONTRACT_PASSED: 30/30. This is NOT an application or full CI result.');
+        NODE
+    - name: Verify Chatwoot provider contract before image builds
+      env:
+        PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/chatwoot-ledger-check/results.json
+      run: |
+        node node_modules/playwright/cli.js test chatwoot-phase-proof.contract.spec.ts --config tests/browser/journeys/playwright.config.ts --project journey-contract --grep 'reports bounded provider mismatches|decodes exact phase boundary|Chatwoot causal provider|Chatwoot readiness probe|Chatwoot comparison canonicalization' --workers 1 --retries 0 --max-failures 1 --reporter line,json --output test-results/chatwoot-ledger-check/artifacts
+        node --input-type=module <<'NODE'
+        import assert from 'node:assert/strict';
+        import { readFileSync } from 'node:fs';
+        const report = JSON.parse(readFileSync('test-results/chatwoot-ledger-check/results.json', 'utf8'));
+        assert.equal(report.stats.expected, 29, 'Expected exactly 29 provider contract tests');
+        for (const field of ['unexpected', 'flaky', 'skipped']) assert.equal(report.stats[field], 0);
+        assert.equal(report.errors.length, 0);
+        console.log('CHATWOOT_LEDGER_CONTRACT_PASSED: 29/29. Live lifecycle proof still required.');
+        NODE
+    - name: Verify browser observation boundaries before image builds
+      env:
+        PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/browser-observation-check/results.json
+      run: |
+        node node_modules/playwright/cli.js test browser-observation-boundaries.contract.spec.ts --config tests/browser/journeys/playwright.config.ts --project journey-contract --workers 1 --retries 0 --max-failures 1 --reporter line,json --output test-results/browser-observation-check/artifacts
+        node --input-type=module <<'NODE'
+        import assert from 'node:assert/strict';
+        import { readFileSync } from 'node:fs';
+        const report = JSON.parse(readFileSync('test-results/browser-observation-check/results.json', 'utf8'));
+        assert.equal(report.stats.expected, 14, 'Expected exactly 14 observation boundary tests');
+        for (const field of ['unexpected', 'flaky', 'skipped']) assert.equal(report.stats[field], 0);
+        assert.equal(report.errors.length, 0);
+        console.log('BROWSER_OBSERVATION_CONTRACT_PASSED: 14/14. Live application proof still required.');
+        NODE
+    - name: Verify v7 fixture scheduling and runtime diagnostics
+      shell: bash
+      run: |
+        mkdir -p test-results/repair-contract
+        node --test --test-reporter=tap tests/browser/journeys/ci-v7-regressions.test.mjs | tee test-results/repair-contract/v7-tests.tap
+        node --input-type=module <<'NODE'
+        import assert from 'node:assert/strict';
+        import { readFileSync } from 'node:fs';
+        const lines = readFileSync('test-results/repair-contract/v7-tests.tap', 'utf8').split(/\r?\n/);
+        for (const line of ['# tests 18', '# pass 18', '# fail 0', '# cancelled 0', '# skipped 0', '# todo 0']) {
+          assert.ok(lines.includes(line), `Missing exact summary: ${line}`);
+        }
+        console.log('V7_CONTRACT_PASSED: 18/18. Full journey-contract preflight still required.');
+        NODE
+    - name: Verify all journey contracts before image builds
+      timeout-minutes: 25
+      env:
+        PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/journey-contract-preflight/results.json
+      run: |
+        node node_modules/playwright/cli.js test --config tests/browser/journeys/playwright.config.ts --project journey-contract --workers 1 --retries 0 --max-failures 0 --reporter line,json --output test-results/journey-contract-preflight/artifacts
+        node --input-type=module <<'NODE'
+        import assert from 'node:assert/strict';
+        import { readFileSync } from 'node:fs';
+        const report = JSON.parse(readFileSync('test-results/journey-contract-preflight/results.json', 'utf8'));
+        assert.ok(report.stats.expected > 0, 'No contract tests passed');
+        for (const field of ['unexpected', 'flaky', 'skipped']) assert.equal(report.stats[field], 0);
+        assert.equal(report.errors.length, 0);
+        const tests = [];
+        function visit(suite) {
+          for (const spec of suite.specs ?? []) tests.push(...spec.tests);
+          for (const nested of suite.suites ?? []) visit(nested);
+        }
+        for (const suite of report.suites) visit(suite);
+        assert.equal(tests.length, report.stats.expected);
+        for (const test of tests) {
+          assert.equal(test.projectName, 'journey-contract');
+          assert.equal(test.results.length, 1);
+          assert.equal(test.results[0].retry, 0);
+          assert.equal(test.results[0].status, 'passed');
+        }
+        console.log(`JOURNEY_CONTRACT_PREFLIGHT_PASSED: ${tests.length} tests. Live application proof still required.`);
+        NODE
+    - name: Build four production images for the live pair
+      run: |
+        node tests/browser/journeys/run-production-image-live-overlap.mjs run \
+          --capture-id "$CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID" \
+          --candidate-revision "$GITHUB_SHA" \
+          --temporary-root "$RUNNER_TEMP" \
+          --phase build
+    - name: Attest image identity and public assets
+      run: |
+        node tests/browser/journeys/run-production-image-live-overlap.mjs run \
+          --capture-id "$CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID" \
+          --candidate-revision "$GITHUB_SHA" \
+          --temporary-root "$RUNNER_TEMP" \
+          --phase attestation
+    - name: Prove the public exact A/B overlap
+      id: public_phase
+      run: |
+        node tests/browser/journeys/run-production-image-live-overlap.mjs run \
+          --capture-id "$CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID" \
+          --candidate-revision "$GITHUB_SHA" \
+          --temporary-root "$RUNNER_TEMP" \
+          --phase public
+    - name: Prove or explicitly defer the concurrent provider overlap
+      id: provider_phase
+      env:
+        CLEAN_PAY_LIVE_OVERLAP_PROVIDER_MODE: prove
+      run: |
+        printf 'execution_mode=%s\n' "$CLEAN_PAY_LIVE_OVERLAP_PROVIDER_MODE" >> "$GITHUB_OUTPUT"
+        node tests/browser/journeys/run-production-image-live-overlap.mjs run \
+          --capture-id "$CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID" \
+          --candidate-revision "$GITHUB_SHA" \
+          --temporary-root "$RUNNER_TEMP" \
+          --phase provider
+    - name: Prove the authenticated browser journey
+      id: authenticated_phase
+      if: ${{ !cancelled() && steps.public_phase.outcome == 'success' }}
+      timeout-minutes: 45
+      env:
+        CLEAN_PAY_LIVE_OVERLAP_PROVIDER_MODE: ${{ steps.provider_phase.outputs.execution_mode }}
+      run: |
+        node tests/browser/journeys/run-production-image-live-overlap.mjs run \
+          --capture-id "$CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID" \
+          --candidate-revision "$GITHUB_SHA" \
+          --temporary-root "$RUNNER_TEMP" \
+          --phase authenticated
+    - name: Prove the Chatwoot lifecycle
+      id: chatwoot_phase
+      if: ${{ !cancelled() && steps.public_phase.outcome == 'success' }}
+      timeout-minutes: 45
+      run: |
+        node tests/browser/journeys/run-production-image-live-overlap.mjs run \
+          --capture-id "$CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID" \
+          --candidate-revision "$GITHUB_SHA" \
+          --temporary-root "$RUNNER_TEMP" \
+          --phase chatwoot
+    - name: Finalize full evidence or confirm the diagnostic boundary
+      if: ${{ !cancelled() && steps.public_phase.outcome == 'success' }}
+      env:
+        CLEAN_PAY_LIVE_OVERLAP_PROVIDER_MODE: ${{ steps.provider_phase.outputs.execution_mode }}
+      run: |
+        if test "$CLEAN_PAY_LIVE_OVERLAP_PROVIDER_MODE" = 'defer-chatwoot-diagnostic'; then
+          printf '%s\n' '{"status":"chatwoot_diagnostic_complete","provider":"explicitly_deferred","fullEvidenceFinalized":false}'
+          exit 0
+        fi
+        node tests/browser/journeys/run-production-image-live-overlap.mjs run \
+          --capture-id "$CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID" \
+          --candidate-revision "$GITHUB_SHA" \
+          --temporary-root "$RUNNER_TEMP" \
+          --phase evidence
+    - name: Preserve sanitized browser journey evidence
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: production-image-browser-journey-${{ github.run_id }}-${{ github.run_attempt }}
+        if-no-files-found: warn
+        retention-days: 30
+        path: |
+          test-results/browser
+          test-results/browser-journeys
+          test-results/browser-observation-check
+          test-results/journey-contract-preflight
+          test-results/repair-contract
+          test-results/chatwoot-ledger-check
+          test-results/browser-journey-contract-evidence
+          test-results/browser-public-overlap
+          test-results/browser-public-overlap-playwright/pair/${{ env.CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID }}/**/paired-png-quorum-failure/evidence.json
+          test-results/browser-public-overlap-playwright/pair/${{ env.CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID }}/**/paired-png-quorum-failure/*.png
+          test-results/browser-authenticated-journey-live-pair
+          test-results/browser-live-pair-ci/${{ env.CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID }}/phase-*.json
+          test-results/browser-live-pair-ci/${{ env.CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID }}/completion.json
+          test-results/browser-live-pair-ci/${{ env.CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID }}/failure.json
+          test-results/browser-live-pair-ci/${{ env.CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID }}/public-capture-baseline-failure.json
+          test-results/browser-live-pair-ci/${{ env.CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID }}/public-capture-candidate-failure.json
+          test-results/browser-live-pair-ci/${{ env.CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID }}/public-capture-pair-failure.json
+          test-results/browser-live-pair-ci/${{ env.CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID }}/public-cleanup-pair-failure.json
+          test-results/browser-live-pair-ci/${{ env.CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID }}/public-comparison-mismatch.json
+          test-results/browser-live-pair-ci/${{ env.CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID }}/public-compare-pair-failure.json
+          test-results/browser-live-pair-ci/${{ env.CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID }}/public-prepare-pair-failure.json
+          test-results/browser-live-pair-ci/${{ env.CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID }}/public-process-failures.json
+          test-results/browser-live-pair-ci/${{ env.CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID }}/public-verify-pair-failure.json
+          test-results/browser-live-pair-ci/${{ env.CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID }}/provider-overlap-failure.json
+          test-results/browser-live-pair-ci/${{ env.CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID }}/provider-overlap.json
+          test-results/browser-live-pair-ci/${{ env.CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID }}/linked-email-failure-feedback.json
+          test-results/browser-live-pair-ci/${{ env.CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID }}/unverified-email-login.json
+          ${{ runner.temp }}/clean-pay-chatwoot-phase-evidence-${{ env.CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID }}/artifact-manifest.json
+          ${{ runner.temp }}/clean-pay-chatwoot-phase-evidence-${{ env.CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID }}/proof.json
+          ${{ runner.temp }}/clean-pay-chatwoot-phase-evidence-${{ env.CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID }}/raw
+    - name: Clean up only the owned browser journey project
+      if: ${{ always() && steps.preparation_phase.outcome != 'skipped' }}
+      run: |
+        node tests/browser/journeys/run-production-image-live-overlap.mjs cleanup \
+          --capture-id "$CLEAN_PAY_BROWSER_LIVE_PAIR_CAPTURE_ID" \
+          --candidate-revision "$GITHUB_SHA" \
+          --temporary-root "$RUNNER_TEMP"
