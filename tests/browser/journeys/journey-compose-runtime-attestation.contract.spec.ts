@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -8,6 +9,7 @@ import {
   JOURNEY_COMPOSE_VOLUME_NAMES,
   assertJourneyComposeRuntimeInspection,
   assertJourneyOneShotLifecycle,
+  assertJourneyLiveFixtureBytes,
   attestJourneyComposeRuntime,
   collectJourneyOneShotLifecycleFailureEvidence,
   normalizeJourneyHostPath,
@@ -60,6 +62,39 @@ type ImageFixture = Record<string, unknown> & {
   RepoDigests: string[];
 };
 type VolumeFixture = Record<string, unknown> & { Labels: Record<string, string> };
+
+test("attests the shell-free observer mount using the exact Node digest command", async () => {
+  const source = path.join(__dirname, "db-observer.mjs");
+  const expectedSha256 = createHash("sha256").update(readFileSync(source)).digest("hex");
+  const input = {
+    container: { Id: "a".repeat(64) },
+    destination: "/app/browser-db-observer.mjs",
+    expectedSha256,
+    service: "browser-db-observer",
+  };
+  const runDocker = async (args: string[], maximum: number) => {
+    expect(args.slice(0, 5)).toEqual(["container", "exec", input.container.Id, "node", "-e"]);
+    expect(args.slice(6)).toEqual(["--", input.destination]);
+    expect(maximum).toBe(4096);
+    const child = spawnSync(process.execPath, ["-e", args[5], "--", source], { encoding: "utf8" });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toBe(expectedSha256 + "\n");
+    return child.stdout;
+  };
+  await expect(assertJourneyLiveFixtureBytes({ ...input, runDocker }))
+    .resolves.toBe("running-live-node-sha256");
+  await expect(assertJourneyLiveFixtureBytes({ ...input, expectedSha256: "0".repeat(64), runDocker }))
+    .rejects.toThrow("fixture bytes differ");
+  await expect(assertJourneyLiveFixtureBytes({ ...input, destination: "/unrelated.mjs", runDocker }))
+    .rejects.toThrow("not the attested path");
+  await expect(assertJourneyLiveFixtureBytes({
+    ...input, service: "browser-proxy", destination: "/etc/caddy/Caddyfile",
+    runDocker: async (args: string[]) => {
+      expect(args).toEqual(["container", "exec", input.container.Id, "sha256sum", "/etc/caddy/Caddyfile"]);
+      return expectedSha256 + "  /etc/caddy/Caddyfile\n";
+    },
+  })).resolves.toBe("running-live-sha256sum");
+});
 
 test("is import-safe and attests the exact full journey Compose runtime", () => {
   expect(typeof attestJourneyComposeRuntime).toBe("function");
