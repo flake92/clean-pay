@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
+import { runJourneyDockerCommand } from "./journey-owned-stack-orchestrator.mjs";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -76,15 +77,21 @@ test("attests the shell-free observer mount using the exact Node digest command"
     expect(args.slice(0, 5)).toEqual(["container", "exec", input.container.Id, "node", "-e"]);
     expect(args.slice(6)).toEqual(["--", input.destination]);
     expect(maximum).toBe(4096);
-    const child = spawnSync(process.execPath, ["-e", args[5], "--", source], { encoding: "utf8" });
-    expect(child.status).toBe(0);
-    expect(child.stdout).toBe(expectedSha256 + "\n");
-    return child.stdout;
+    const observed = await runJourneyDockerCommand(args, maximum, {}, {
+      spawnProcess: (_program, _args, options) => spawn(
+        process.execPath, ["-e", args[5], "--", source], options,
+      ),
+    });
+    expect(observed).toBe(expectedSha256);
+    return observed;
   };
   await expect(assertJourneyLiveFixtureBytes({ ...input, runDocker }))
     .resolves.toBe("running-live-node-sha256");
   await expect(assertJourneyLiveFixtureBytes({ ...input, expectedSha256: "0".repeat(64), runDocker }))
     .rejects.toThrow("fixture bytes differ");
+  await expect(assertJourneyLiveFixtureBytes({
+    ...input, runDocker: async () => expectedSha256 + " unexpected output",
+  })).rejects.toThrow("fixture bytes differ");
   await expect(assertJourneyLiveFixtureBytes({ ...input, destination: "/unrelated.mjs", runDocker }))
     .rejects.toThrow("not the attested path");
   await expect(assertJourneyLiveFixtureBytes({

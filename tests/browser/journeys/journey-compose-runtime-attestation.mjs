@@ -1687,7 +1687,7 @@ export async function assertJourneyLiveFixtureBytes({
     ? ["container", "exec", container.Id, "node", "-e", observerFixtureDigestScript, "--", destination]
     : ["container", "exec", container.Id, "sha256sum", destination];
   const observed = await runDocker(args, 4 * 1024);
-  const match = observer ? /^([a-f0-9]{64})\n$/.exec(observed) : /^([a-f0-9]{64})\s+/.exec(observed);
+  const match = observer ? /^([a-f0-9]{64})$/.exec(observed) : /^([a-f0-9]{64})\s+/.exec(observed);
   if (!match || match[1] !== expectedSha256) {
     fail("Live journey fixture bytes differ from their current source.");
   }

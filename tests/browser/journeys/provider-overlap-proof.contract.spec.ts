@@ -6557,7 +6557,7 @@ function createFullJourneyDockerMock(
         throw new Error("Mock live fixture execution escaped its exact bind.");
       }
       const digest = sha256(await readFile(mount.Source));
-      return observer ? digest + "\n" : digest + "  " + destination + "\n";
+      return observer ? digest : digest + "  " + destination;
     }
     if (args[0] === "ps") {
       if (args.some((entry) => entry.startsWith("label=io.clean-pay.event-barrier="))) {
