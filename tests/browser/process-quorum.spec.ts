@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { LIVE_OVERLAP_CHROMIUM_LAUNCH_ARGS } from "./render-policy";
 
 import type {
   Browser,
@@ -287,6 +288,22 @@ test.describe("independent Chromium process quorum", () => {
         channel: "chrome",
       },
     })).toThrow(/launchOptions keys do not match/);
+  });
+
+  test("isolates live anonymous service workers without changing canonical policy", ({}, testInfo) => {
+    const configured = testInfo.project.use as Record<string, unknown>;
+    const live = {
+      ...configured,
+      launchOptions: { args: [...LIVE_OVERLAP_CHROMIUM_LAUNCH_ARGS] },
+      serviceWorkers: "block",
+    };
+    expect(characterizationContextOptions(live, "live-overlap")).toMatchObject({
+      bypassCSP: false, javaScriptEnabled: true, serviceWorkers: "block",
+    });
+    expect(() => characterizationContextOptions({
+      ...live, serviceWorkers: "allow",
+    }, "live-overlap")).toThrow(/pinned policy/);
+    expect(characterizationContextOptions(configured).serviceWorkers).toBe("allow");
   });
 
   test("attempts every owned close and surfaces rejection plus timeout", async () => {

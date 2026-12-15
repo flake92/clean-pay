@@ -256,6 +256,7 @@ export function staticCspConsoleSidecarEvidence(page: Page) {
 export function assertStaticCspSidecarContract(
   pathname: string,
   evidence: Array<{ kind: string; order: number }>,
+  role?: "baseline" | "candidate",
 ) {
   const staticRoute = pathname === "/install" || pathname === "/offline";
   if (!staticRoute) {
@@ -274,9 +275,18 @@ export function assertStaticCspSidecarContract(
       entry.order === index && entry.kind === expectedKinds[index]
     ));
   if (!exact) {
+    const boundedCount = (kind: string) => Math.min(
+      999, evidence.filter((entry) => entry.kind === kind).length,
+    );
+    const observation = role === "baseline" || role === "candidate"
+      ? " Static CSP observation: " + pathname.slice(1) + " " + role + " "
+        + Math.min(999, evidence.length) + " "
+        + boundedCount("blocked-static-chunk") + " "
+        + boundedCount("blocked-inline-script") + "."
+      : "";
     throw new Error(
       `Static CSP evidence for ${pathname} must contain exactly 12 blocked `
-      + "chunks followed by 2 blocked inline scripts in capture order.",
+      + "chunks followed by 2 blocked inline scripts in capture order." + observation,
     );
   }
 }

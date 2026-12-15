@@ -43,6 +43,12 @@ const fixtureFailures = new Set(fixtureProjects.flatMap((project) => (
 )));
 const replayFailures = new Set(replayKinds.map((kind) => 'replay-' + kind));
 const staticFailures = new Set(["static-csp-install", "static-csp-offline"]);
+const staticObservationToken = /^static-csp-count-(install|offline)-(baseline|candidate)-(\d{1,3})-(\d{1,3})-(\d{1,3})$/;
+
+function validStaticObservationToken(value) {
+  const match = typeof value === "string" ? staticObservationToken.exec(value) : null;
+  return !!match && Number(match[4]) + Number(match[5]) <= Number(match[3]);
+}
 
 function classifyPublicCaptureFailures(output) {
   const tokens = new Set();
@@ -60,6 +66,14 @@ function classifyPublicCaptureFailures(output) {
   }
   const staticPolicy = /Static CSP evidence for \/(install|offline) must contain exactly 12 blocked chunks followed by 2 blocked inline scripts in capture order\./g;
   for (const [, route] of output.matchAll(staticPolicy)) tokens.add('static-csp-' + route);
+  const counts = /Static CSP observation: (install|offline) (baseline|candidate) (\d{1,3}) (\d{1,3}) (\d{1,3})\./g;
+  let observed = 0;
+  for (const [, route, role, total, chunks, inline] of output.matchAll(counts)) {
+    if (observed >= 12) break;
+    if (Number(chunks) + Number(inline) > Number(total)) continue;
+    tokens.add(["static-csp-count", route, role, total, chunks, inline].join("-"));
+    observed++;
+  }
   return [...tokens];
 }
 
@@ -151,8 +165,12 @@ export function assertPublicOverlapProcessFailureEvidence(value) {
     throw new Error("Public overlap process evidence digest is invalid.");
   }
   if (!Array.isArray(value.classifications)
-    || value.classifications.length > allowedClassifications.size
-    || value.classifications.some((entry) => !allowedClassifications.has(entry))
+    || value.classifications.length > allowedClassifications.size + 12
+    || value.classifications.some((entry) => !allowedClassifications.has(entry)
+      && !(value.mode === "capture" && value.role === "pair" && typeof entry === "string"
+        && validStaticObservationToken(entry)))
+    || value.classifications.filter((entry) => typeof entry === "string"
+      && staticObservationToken.test(entry)).length > 12
     || JSON.stringify(value.classifications) !== JSON.stringify(
       [...new Set(value.classifications)].sort(),
     )) {

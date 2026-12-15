@@ -314,6 +314,7 @@ function registerPublicOverlapRoleArtifacts(options: {
       assertStaticCspSidecarContract(
         new URL(route.requestPath, applicationOrigin).pathname,
         normalizedStaticCspViolations,
+        ownership.receipt.role,
       );
       return Buffer.from(`${JSON.stringify({
         schemaVersion: 1,

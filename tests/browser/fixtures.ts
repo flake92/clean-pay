@@ -621,6 +621,9 @@ export function characterizationContextOptions(
   if (rendererPolicy !== "canonical" && rendererPolicy !== "live-overlap") {
     throw new Error("Public characterization renderer policy is invalid.");
   }
+  // Enforce the live anonymous transport boundary before navigation.
+  // The replay guard, canonical context and dedicated PWA policy are unchanged.
+  const serviceWorkers = rendererPolicy === "live-overlap" ? "block" : "allow";
   assertExactObjectKeys(configured, EXACT_PROJECT_USE_KEYS, "project.use");
   if (
     typeof configured.baseURL !== "string"
@@ -634,7 +637,7 @@ export function characterizationContextOptions(
     || typeof configured.isMobile !== "boolean"
     || configured.locale !== "ru-RU"
     || configured.screenshot !== "off"
-    || configured.serviceWorkers !== "allow"
+    || configured.serviceWorkers !== serviceWorkers
     || configured.timezoneId !== "Europe/Moscow"
     || configured.trace !== "retain-on-failure"
     || configured.video !== "off"
@@ -685,7 +688,7 @@ export function characterizationContextOptions(
     locale: "ru-RU",
     offline: false,
     reducedMotion: "reduce",
-    serviceWorkers: "allow",
+    serviceWorkers,
     timezoneId: "Europe/Moscow",
     viewport,
   };

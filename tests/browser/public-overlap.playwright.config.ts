@@ -72,7 +72,7 @@ export default defineConfig({
     screenshot: "off",
     trace: "retain-on-failure",
     video: "off",
-    serviceWorkers: "allow",
+    serviceWorkers: "block",
   },
   projects: overlapMode === "capture"
     ? [
