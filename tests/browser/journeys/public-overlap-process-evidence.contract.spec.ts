@@ -94,6 +94,28 @@ test("diagnoses only exact failed public fixture cases and finite policy classes
     || entry.startsWith("static-csp-"))).toBe(false);
 });
 
+test("lists all exact failed comparison cases without copying unknown payloads", () => {
+  const stdout = Buffer.from([
+    "Exact public comparison differs after checking all 42 cases.",
+    "  CLEAN_PAY_PUBLIC_CASE_DIFF chromium-390x844/login json,png",
+    "  CLEAN_PAY_PUBLIC_CASE_DIFF chromium-768x1024/offline console",
+    "  CLEAN_PAY_PUBLIC_CASE_DIFF chromium-390x844/private-case json",
+    "  CLEAN_PAY_PUBLIC_CASE_DIFF chromium-768x1024/install url",
+    "  CLEAN_PAY_PUBLIC_CASE_DIFF chromium-1440x900/support png,png",
+    privateMarker,
+  ].join("\n"));
+  const evidence = createPublicOverlapProcessFailureEvidence({
+    code: 1, mode: "compare", role: null, signal: null, terminationReason: null,
+    stdout, stdoutBytes: stdout.length, stderr: Buffer.alloc(0), stderrBytes: 0,
+  });
+  expect(evidence.classifications).toEqual([
+    "compare-diff-chromium-390x844-login-json",
+    "compare-diff-chromium-390x844-login-png",
+    "compare-diff-chromium-768x1024-offline-console",
+  ]);
+  expect(JSON.stringify(evidence)).not.toMatch(/private-case|person@example/);
+});
+
 test("rejects extra fields, invalid scope and dishonest byte counts", () => {
   const valid = {
     code: 1,

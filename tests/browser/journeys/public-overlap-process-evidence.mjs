@@ -77,9 +77,30 @@ function classifyPublicCaptureFailures(output) {
   return [...tokens];
 }
 
+const comparisonKinds = ["json", "png", "console"];
+const comparisonDifferences = new Set(fixtureProjects.flatMap((project) => (
+  fixtureRoutes.flatMap((route) => comparisonKinds.map((kind) => (
+    "compare-diff-" + project + "-" + route + "-" + kind
+  )))
+)));
+function classifyPublicComparisonDifferences(output) {
+  const tokens = new Set();
+  const marker = /^ *CLEAN_PAY_PUBLIC_CASE_DIFF ([a-z0-9-]+)\/([a-z0-9-]+) ((?:json|png|console)(?:,(?:json|png|console)){0,2}) *$/gm;
+  for (const [, project, route, artifacts] of output.matchAll(marker)) {
+    const kinds = artifacts.split(",");
+    if (new Set(kinds).size !== kinds.length) continue;
+    for (const kind of kinds) {
+      const token = "compare-diff-" + project + "-" + route + "-" + kind;
+      if (comparisonDifferences.has(token)) tokens.add(token);
+    }
+  }
+  return [...tokens];
+}
+
 const allowedClassifications = new Set([
   ...classificationRules.map(([classification]) => classification),
   ...fixtureFailures,
+  ...comparisonDifferences,
   ...replayFailures,
   ...staticFailures,
   "unclassified",
@@ -110,6 +131,8 @@ export function createPublicOverlapProcessFailureEvidence(input) {
       .map(([classification]) => classification),
     ...(input.mode === "capture" && input.role === "pair"
       ? classifyPublicCaptureFailures(combined) : []),
+    ...(input.mode === "compare" && input.role === null
+      ? classifyPublicComparisonDifferences(combined) : []),
   ].sort();
   if (classifications.length === 0 && combined.trim().length > 0) {
     classifications.push("unclassified");

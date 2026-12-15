@@ -5,6 +5,7 @@ name: Production-image browser journey (isolated fixtures)
     - migration/remnashop-v1.1-remnawave-3.4
     paths:
     - .github/workflows/production-image-browser-fixture.yml
+    - tests/browser/public-overlap-proof.ts
     - tests/browser/public-csp-evidence.ts
     - tests/browser/console-policy.ts
     - tests/browser/public-overlap-capture.ts
