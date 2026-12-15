@@ -761,7 +761,7 @@ function providerBrowserConsoleMessageStructure(value) {
 
 function isExpectedPlaywrightServiceWorkerBlockDiagnostic(value) {
   return value.argumentCount === 1
-    && value.columnNumber === 86
+    && value.columnNumber === 99
     && value.kind === "playwright-service-worker-block"
     && value.lineNumber === 2
     && value.locationSha256 === sha256("")

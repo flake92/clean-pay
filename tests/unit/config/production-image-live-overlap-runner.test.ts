@@ -948,8 +948,13 @@ describe("ephemeral production-image live overlap runner", () => {
       CLEAN_PAY_LIVE_OVERLAP_PROVIDER_MODE: "skip",
     })).toThrow(/execution mode is invalid/u);
 
-    const modeGate = runner.indexOf("resolveLiveOverlapProviderExecutionMode()");
-    const providerLaunch = runner.indexOf("[providerProofCli, ...providerProofArguments(plan, inputs)]");
+    const strictStart = runner.indexOf("async function runProviderPhase(plan) {");
+    const strictEnd = runner.indexOf("\n/**", strictStart);
+    expect(strictStart).toBeGreaterThan(-1);
+    expect(strictEnd).toBeGreaterThan(strictStart);
+    const strictProviderPhase = runner.slice(strictStart, strictEnd);
+    const modeGate = strictProviderPhase.indexOf("resolveLiveOverlapProviderExecutionMode()");
+    const providerLaunch = strictProviderPhase.indexOf("[providerProofCli, ...providerProofArguments(plan, inputs)]");
     expect(modeGate).toBeGreaterThan(-1);
     expect(providerLaunch).toBeGreaterThan(modeGate);
     expect(runner).toContain(
@@ -1010,15 +1015,20 @@ describe("ephemeral production-image live overlap runner", () => {
       result: { ...deferredResult, artifact: "provider-overlap.json" },
     }, expected)).toThrow(/exact contract/u);
 
-    const modeGate = runner.indexOf("resolveLiveOverlapProviderExecutionMode()");
-    const deferredCompletion = runner.indexOf(
+    const strictStart = runner.indexOf("async function runProviderPhase(plan) {");
+    const strictEnd = runner.indexOf("\n/**", strictStart);
+    expect(strictStart).toBeGreaterThan(-1);
+    expect(strictEnd).toBeGreaterThan(strictStart);
+    const strictProviderPhase = runner.slice(strictStart, strictEnd);
+    const modeGate = strictProviderPhase.indexOf("resolveLiveOverlapProviderExecutionMode()");
+    const deferredCompletion = strictProviderPhase.indexOf(
       'await completePhase(plan, "provider", context, createProviderDiagnosticDeferral())',
     );
-    const attestedInputInspection = runner.indexOf(
+    const attestedInputInspection = strictProviderPhase.indexOf(
       "const inputs = await readAttestedPhaseInputs(plan, context);",
       deferredCompletion,
     );
-    const providerLaunch = runner.indexOf(
+    const providerLaunch = strictProviderPhase.indexOf(
       "[providerProofCli, ...providerProofArguments(plan, inputs)]",
     );
     expect(deferredCompletion).toBeGreaterThan(modeGate);

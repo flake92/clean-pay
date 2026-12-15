@@ -5,6 +5,7 @@ name: Independent synthetic provider observation
     - migration/remnashop-v1.1-remnawave-3.4
     paths:
     - .github/workflows/production-image-provider-observation.yml
+    - tests/browser/journeys/prove-provider-overlap.mjs
 permissions:
   contents: read
 concurrency:
