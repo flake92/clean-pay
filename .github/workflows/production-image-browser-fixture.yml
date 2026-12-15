@@ -5,6 +5,9 @@ name: Production-image browser journey (isolated fixtures)
     - migration/remnashop-v1.1-remnawave-3.4
     paths:
     - .github/workflows/production-image-browser-fixture.yml
+    - scripts/security/attest-production-image-assets.mjs
+    - scripts/security/read-next-client-manifest.mjs
+    - tests/unit/config/production-image-asset-attestation.test.ts
     - tests/browser/journeys/journey-compose-runtime-attestation.contract.spec.ts
     - tests/browser/journeys/journey-synthetic-environment-contract.mjs
 permissions:
