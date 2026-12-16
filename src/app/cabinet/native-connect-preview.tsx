@@ -11,6 +11,7 @@ import { decodeNativePaymentPreview, type NativePaymentPreview } from "./native-
 import { decodeBaseOfferPreview, decodeBaseQuotePreview, decodeChangeQuotePreview, type BaseOffer, type BaseQuote, type ChangeQuote } from "./native-base-price-view";
 
 import { decodeNativeDevices, type NativeDevice } from "./native-device-view";
+import { NativeCheckoutFixturePanel } from "./native-checkout-fixture-panel";
 import { NativeNamePreview } from "./native-name-preview";
 import { NativeReferralPreviewSection } from "./native-referral-preview";
 
@@ -23,11 +24,19 @@ type RequestKind = "list" | "connect" | "history" | "archive" | "devices" | "bas
 type Operation = { controller: AbortController; kind: RequestKind };
 type Revealed = { id: number; url: string };
 
+function exactRubMinor(offer: BaseOffer, quote: BaseQuote) {
+  if (offer.currency !== "RUB" || quote.currency !== "RUB" || offer.duration_days <= 0) return null;
+  const [whole, fraction = ""] = quote.final_price.split(".");
+  if (!/^\d+$/.test(whole) || !/^\d*$/.test(fraction) || /[^0]/u.test(fraction.slice(2))) return null;
+  const minor = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0").slice(0, 2));
+  return minor > 0n && minor <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(minor) : null;
+}
+
 function nativeRequest(path: string, method: "POST" | "DELETE", signal: AbortSignal) {
   return fetch(path, { method, signal, redirect: "error", cache: "no-store", credentials: "same-origin" });
 }
 
-export function NativeConnectPreview({ showPaymentPreview = false, showLegacyArchive = false, showLimits = false, showBasePrices = false, showRenewalPrices = false, showChangePrices = false, showName = false, showReferralSummary = false, showDevices = false }: { showPaymentPreview?: boolean; showLegacyArchive?: boolean; showLimits?: boolean; showBasePrices?: boolean; showRenewalPrices?: boolean; showChangePrices?: boolean; showName?: boolean; showReferralSummary?: boolean; showDevices?: boolean } = {}) {
+export function NativeConnectPreview({ showPaymentPreview = false, showLegacyArchive = false, showLimits = false, showBasePrices = false, showRenewalPrices = false, showChangePrices = false, showName = false, showReferralSummary = false, showDevices = false, checkoutFixtureScope }: { showPaymentPreview?: boolean; showLegacyArchive?: boolean; showLimits?: boolean; showBasePrices?: boolean; showRenewalPrices?: boolean; showChangePrices?: boolean; showName?: boolean; showReferralSummary?: boolean; showDevices?: boolean; checkoutFixtureScope?: string } = {}) {
   const operation = useRef<Operation | null>(null);
   const showing = useRef<Revealed | null>(null);
   const [listObservedAt, setListObservedAt] = useState(0);
@@ -47,6 +56,8 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLegacyArc
   const [renewalCatalog, setRenewalCatalog] = useState<{ renewId: number; catalog: NonNullable<ReturnType<typeof decodeBaseOfferPreview>> } | null>(null);
   const [changeCatalog, setChangeCatalog] = useState<{ changeId: number; catalog: NonNullable<ReturnType<typeof decodeBaseOfferPreview>> } | null>(null);
   const [changeQuote, setChangeQuote] = useState<{ changeId: number; offer: BaseOffer; quote: ChangeQuote } | null>(null);
+  const fixtureMinor = checkoutFixtureScope && baseQuote?.renewId === null
+    ? exactRubMinor(baseQuote.offer, baseQuote.quote) : null;
 
   function start(kind: RequestKind) {
     operation.current?.controller.abort();
@@ -380,6 +391,12 @@ export function NativeConnectPreview({ showPaymentPreview = false, showLegacyArc
       {baseCatalog && baseCatalog.total > baseCatalog.offers.length ? <p>Показаны только первые 40 вариантов.</p> : null}
       {baseQuote?.renewId === null ? <p role="status">{baseQuote.offer.plan}: {baseQuote.quote.final_price} {baseQuote.quote.currency}
         {" "} (до скидки: {baseQuote.quote.base_price} {baseQuote.quote.currency}).</p> : null}
+      {checkoutFixtureScope && baseQuote?.renewId === null && pending === null
+        && fixtureMinor !== null
+        ? <NativeCheckoutFixturePanel enabled sessionScope={checkoutFixtureScope} selection={{
+          planId: baseQuote.offer.plan_id, durationDays: baseQuote.offer.duration_days,
+          amountMinor: fixtureMinor,
+        }} /> : null}
     </section> : null}
     {!closed && showRenewalPrices && rows?.some(row => row.id <= 2147483647) ? <section aria-label="Оценка стоимости продления">
       <h2>Оценка стоимости продления</h2>
