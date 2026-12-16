@@ -19,6 +19,9 @@ from tests.modules.transactions.test_public_router import (
 )
 from uuid import uuid4
 from decimal import Decimal
+from dishka import Provider, Scope, provide
+from remnapy import RemnawaveSDK
+from tests.modules.subscriptions.test_device_usecases import _device
 from app.core.enums import Currency, PurchaseType, SubscriptionStatus, TransactionStatus
 from app.core.exceptions import ConflictError
 from app.modules.subscriptions.dto import PlanSnapshot, PurchaseSubscriptionDto
@@ -35,10 +38,22 @@ from tests.modules.transactions.test_refund import _FakeFactory, _FakeYooKassaGa
 
 
 
+class _CabinetPanelFixture(Provider):
+    scope = Scope.APP
+
+    def __init__(self, sdk):
+        super().__init__()
+        self._sdk = sdk
+
+    @provide
+    def panel(self) -> RemnawaveSDK:
+        return self._sdk
+
+
 @pytest.fixture
-async def test_container(session, config):
-    # All payment requests terminate inside stock RemnaShop's local mock transport.
-    container = make_test_container(session, config, _PaymentHttpProvider())
+async def test_container(session, config, remnawave_sdk):
+    # All payment and panel requests use local fixture transports.
+    container = make_test_container(session, config, _PaymentHttpProvider(), _CabinetPanelFixture(remnawave_sdk))
     yield container
     await container.close()
 
@@ -141,6 +156,7 @@ async def test_cleanpay_release_image_owned_read(
     purchase,
     service,
     remnawave_store,
+    remnawave_hwid_store,
 ) -> None:
     # Constructing the original client installs the stock fixture container on api_app.
     assert client is not None
@@ -174,6 +190,11 @@ async def test_cleanpay_release_image_owned_read(
         await user_repository.set_email(mine.user_id, address)
         mine = await subscription_repository.set_url(mine.id, "https://subscription.ci.clean-pay.dev/sub/owner")
         other = await subscription_repository.set_url(other.id, "https://subscription.ci.clean-pay.dev/sub/peer")
+    raw_hwid = "release-fixture-private-hwid"
+    remnawave_hwid_store[mine.remnawave_user_id] = [
+        _device(raw_hwid, mine.remnawave_user_id, platform="android", deviceModel="Fixture phone")
+    ]
+
 
     server = uvicorn.Server(uvicorn.Config(
         api_app, host=os.environ["CLEANPAY_TLS_BIND"], port=8443,
@@ -235,6 +256,15 @@ async def test_cleanpay_release_image_owned_read(
             link = await cleanpay.post(connect + str(mine.id), headers=headers)
             assert link.status_code == 200 and link.json() == {"url": mine.url}
             assert (await cleanpay.post(connect + str(other.id), headers=headers)).status_code == 404
+            devices_path = "/auth/v1/session/subscriptions/devices?subscription_id="
+            own_devices = await cleanpay.post(devices_path + str(mine.id), headers=headers)
+            assert own_devices.status_code == 200 and own_devices.headers["cache-control"] == "no-store"
+            assert raw_hwid not in own_devices.text
+            assert own_devices.json()["total"] == 1
+            (own_device,) = own_devices.json()["items"]
+            assert own_device["device_model"] == "Fixture phone" and "hwid" not in own_device
+            assert (await cleanpay.post(devices_path + str(other.id), headers=headers)).status_code == 404
+
             assert (await cleanpay.post("/auth/v1/session/catalog", headers=headers)).status_code == 404
 
             assert "Оформить тестовый заказ" in cabinet.text
@@ -279,6 +309,10 @@ async def test_cleanpay_release_image_owned_read(
             )
             assert (await cleanpay.delete("/auth/v1/session", headers=headers)).status_code == 204
             assert (await cleanpay.post(path, headers=headers, json=request_body)).status_code == 401
+            assert (await cleanpay.post(devices_path + str(mine.id), headers=headers)).status_code == 401
+            assert [entry["hwid"] for entry in remnawave_hwid_store[mine.remnawave_user_id]] == [raw_hwid]
+            print("PASS release image: one owned device, raw HWID hidden, peer and revoked session denied")
+
             assert len(_YOOKASSA_REQUESTS) == 1
             assert (await cleanpay.post("/auth/v1/session/subscriptions", headers=headers)).status_code == 401
     finally:

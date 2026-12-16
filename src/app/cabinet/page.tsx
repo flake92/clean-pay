@@ -126,7 +126,8 @@ async function CabinetProfile({ searchParams }: { searchParams: CabinetSearch })
       headers: { cookie: incoming.get("cookie") ?? "" },
     });
     const checkout = await releaseCabinetCheckoutProps(request);
-    return <><NativeConnectPreview />{checkout ? <NativeCheckoutFixturePanel {...checkout} /> : null}</>;
+    return <><NativeConnectPreview showDevices={process.env.CLEAN_PAY_V1_SUBSCRIPTION_DEVICES === "true"} />
+      {checkout ? <NativeCheckoutFixturePanel {...checkout} /> : null}</>;
   }
   return <NativeConnectPreview showLegacyArchive={process.env.NODE_ENV !== "production" && process.env.CLEAN_PAY_V1_ARCHIVE_STAGING === "true"}
     showDevices={process.env.NODE_ENV !== "production" && process.env.CLEAN_PAY_V1_SUBSCRIPTION_DEVICES === "true"}

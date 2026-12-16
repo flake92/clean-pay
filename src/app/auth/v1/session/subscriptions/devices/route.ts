@@ -8,7 +8,7 @@ import {
   readBoundedResponseText,
   loadNativeSession,
   nativeOrigin,
-  nativeSessionEnabled,
+  nativeCabinetReadSessionEnabled,
   readNativeSessionHandle,
   validateRequestSource,
 } from "@/app/_composition/remnashop-v1-runtime";
@@ -44,7 +44,7 @@ function subscriptionId(request: Request) {
 // Upholds the upstream /me ownership check, using only the stored user bearer.
 // Prototype, not a legacy ID mapping, raw device identifier or mutation API.
 export async function POST(request: Request) {
-  if (!nativeSessionEnabled() || process.env.CLEAN_PAY_V1_SUBSCRIPTION_DEVICES !== "true") return reply(404);
+  if (!nativeCabinetReadSessionEnabled() || process.env.CLEAN_PAY_V1_SUBSCRIPTION_DEVICES !== "true") return reply(404);
   if (!validateRequestSource({ headers: request.headers, trustedAppUrl: getEnv().publicAppUrl }).ok) return reply(403);
   const handle = readNativeSessionHandle(request);
   if (!handle) return reply(401);
