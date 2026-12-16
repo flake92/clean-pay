@@ -113,9 +113,9 @@ mkdir -p "$APP_MEDIA_DIR"
 } > "$evidence/inputs.txt"
 capture postgres-start docker run --detach --name "$pg" --publish 127.0.0.1::5432 \
   -e "POSTGRES_USER=$DATABASE_USER" -e "POSTGRES_PASSWORD=$DATABASE_PASSWORD" -e "POSTGRES_DB=$DATABASE_NAME" \
-  postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
+  public.ecr.aws/docker/library/postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
 capture valkey-start docker run --detach --name "$valkey" --publish 127.0.0.1::6379 \
-  valkey/valkey:9-alpine valkey-server --requirepass "$REDIS_PASSWORD" --save "" --appendonly no
+  ghcr.io/valkey-io/valkey@sha256:de31910896150d5e754a07d57d227cfdde4e258ddd0d1aa4607f2d2f95843715 valkey-server --requirepass "$REDIS_PASSWORD" --save "" --appendonly no
 docker inspect --format '{{.Image}}' "$pg" "$valkey" >> "$evidence/inputs.txt"
 DATABASE_PORT="$(docker port "$pg" 5432/tcp | cut -d: -f2)"
 REDIS_PORT="$(docker port "$valkey" 6379/tcp | cut -d: -f2)"
@@ -164,7 +164,7 @@ capture link-postgres docker network connect --alias postgres "$network" "$pg"
 # is reachable only inside this runner's private bridge and has no published port.
 capture cabinet-valkey docker run --detach --name "$cabinetvalkey" \
   --network "$network" --network-alias redis \
-  valkey/valkey:9-alpine valkey-server --save "" --appendonly no
+  ghcr.io/valkey-io/valkey@sha256:de31910896150d5e754a07d57d227cfdde4e258ddd0d1aa4607f2d2f95843715 valkey-server --save "" --appendonly no
 wait_cabinet_valkey() {
   local attempt
   for ((attempt=0;attempt<30;attempt++)); do
@@ -230,7 +230,17 @@ capture build-contract-version node scripts/security/compute-public-build-contra
 capture build-contract-hash node scripts/security/compute-public-build-contract.mjs
 build_version="$(cat "$evidence/build-contract-version.stdout.log")"
 build_hash="$(cat "$evidence/build-contract-hash.stdout.log")"
-capture app-build docker build --target runner \
+# Registry-only replacement for the pinned Node base on this disposable runner.
+# Keep the tracked production Dockerfile byte-for-byte unchanged.
+release_dockerfile="$sensitive/Dockerfile.runner-registry"
+read -r first < "$root/Dockerfile"
+[[ "$first" == 'FROM node:24.22.0-bookworm-slim@sha256:a5f4366e834695d5f363b920c104953a535d3a9864d1bdf74566a0ebe01daee5 AS dependencies' ]]
+{
+  printf '%s\n' 'FROM public.ecr.aws/docker/library/node@sha256:a5f4366e834695d5f363b920c104953a535d3a9864d1bdf74566a0ebe01daee5 AS dependencies'
+  tail -n +2 "$root/Dockerfile"
+} > "$release_dockerfile"
+sha256sum "$root/Dockerfile" "$release_dockerfile" >> "$evidence/inputs.txt"
+capture app-build docker build --file "$release_dockerfile" --target runner \
   --tag "clean-pay:release-cabinet-$GITHUB_RUN_ID" \
   --build-arg CLEAN_PAY_RELEASE=local --build-arg CLEAN_PAY_REVISION="$GITHUB_SHA" \
   --build-arg CLEAN_PAY_PUBLIC_BUILD_CONTRACT_VERSION="$build_version" \
