@@ -31,17 +31,20 @@ capture() {
   return "$rc"
 }
 printf 'CleanPay=%s\n' "$GITHUB_SHA" > "$evidence/inputs.txt"
-sha256sum "$root/.ci-subscription-fence.mjs" "$root/package-lock.json" "$root/scripts/remnashop-v1/"native-*-rehearsal.sql >> "$evidence/inputs.txt"
+sha256sum "$root/.ci-subscription-fence.mjs" "$root/package-lock.json" "$root/scripts/remnashop-v1/ci-subscription-fence/wait-postgres.mjs" "$root/scripts/remnashop-v1/"native-*-rehearsal.sql >> "$evidence/inputs.txt"
 capture postgres-start docker run --detach --name "$pg" --publish 127.0.0.1::5432 \
   -e "POSTGRES_USER=$PGUSER" -e "POSTGRES_PASSWORD=$PGPASSWORD" -e "POSTGRES_DB=$PGDATABASE" \
   postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
-PGPORT="$(docker port "$pg" 5432/tcp | cut -d: -f2)"
-export PGPORT
 docker inspect --format '{{.Image}}' "$pg" >> "$evidence/inputs.txt"
 wait_ready() {
-  local attempt
+  local attempt port_mapping
   for ((attempt=0;attempt<60;attempt++)); do
-    if docker exec "$pg" pg_isready -q -U "$PGUSER" -d "$PGDATABASE" -h 127.0.0.1; then return 0; fi
+    if port_mapping="$(docker port "$pg" 5432/tcp 2>/dev/null)" &&
+       [[ "$port_mapping" =~ ^127\.0\.0\.1:[0-9]+$ ]]; then
+      PGPORT="${port_mapping##*:}"
+      export PGPORT
+      if node "$root/scripts/remnashop-v1/ci-subscription-fence/wait-postgres.mjs"; then return 0; fi
+    fi
     sleep 1
   done
   return 1
