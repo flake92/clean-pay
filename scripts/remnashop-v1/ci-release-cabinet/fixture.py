@@ -18,6 +18,20 @@ from tests.modules.transactions.test_public_router import (
     plan as checkout_plan,
 )
 from uuid import uuid4
+from decimal import Decimal
+from app.core.enums import Currency, PurchaseType, SubscriptionStatus, TransactionStatus
+from app.core.exceptions import ConflictError
+from app.modules.subscriptions.dto import PlanSnapshot, PurchaseSubscriptionDto
+from app.modules.transactions.dto import CheckTransactionPaymentDto, MarkOrderFulfilledDto, RefundTransactionDto
+from app.modules.transactions.gateways.base import ProviderPayment
+from app.modules.transactions.usecases import MarkOrderFulfilledUseCase, RefundTransactionUseCase
+from tests.fakes.dispatch import RecordingDispatch
+from tests.fakes.events import RecordingEventPublisher
+from tests.fakes.recurring import make_recurring_lifecycle
+from tests.modules.subscriptions.test_rollback_purchase import purchase, service
+from tests.modules.transactions.test_check_payment import _StubGateway, _use_case
+from tests.modules.transactions.test_refund import _FakeFactory, _FakeYooKassaGateway
+
 
 
 @pytest.fixture
@@ -38,6 +52,71 @@ async def fixed_checkout_offer(session, plan_repository):
 
 
 
+async def _verify_same_order_lifecycle(
+    *, order_id, owner_id, plan_id, old_subscription, session, uow, user_repository,
+    subscription_repository, transaction_repository, gateway_repository,
+    settings_repository, redis, purchase, service, remnawave_store,
+):
+    buyer = await user_repository.find_by_id(owner_id)
+    assert buyer is not None
+    order = await transaction_repository.get_by_id(order_id)
+    assert order.user_id == buyer.id and order.plan_id == plan_id
+    assert order.status is TransactionStatus.PENDING and order.fulfilled_subscription_id is None
+    assert order.purchase_type is PurchaseType.NEW and order.target_subscription_id is None
+    assert order.final_price == Decimal("500.00") and order.currency is Currency.RUB
+    assert order.external_payment_id and len(_YOOKASSA_REQUESTS) == 1
+
+    payment = ProviderPayment(paid=True, amount=order.final_price, reference=order.idempotency_key,
+        provider_payment_id=order.external_payment_id)
+    dispatch, events = RecordingDispatch(), RecordingEventPublisher()
+    checker = _use_case(_StubGateway(payment), session, transaction_repository, user_repository, uow, events, dispatch)
+    action = CheckTransactionPaymentDto(transaction_id=order_id, client_ip="127.0.0.1")
+    assert (await checker.system(action)).paid
+    with pytest.raises(ConflictError) as repeat_check:
+        await checker.system(action)
+    assert repeat_check.value.code.name == "PAYMENT_ORDER_NOT_CHECKABLE"
+    (message,) = dispatch.messages
+    assert message["user_id"] == owner_id and message["idempotency_key"] == order.idempotency_key
+    delivery = PurchaseSubscriptionDto(
+        user_id=message["user_id"], plan_snapshot=PlanSnapshot.from_json(message["plan_snapshot"]),
+        duration_days=message["duration_days"], price_paid=Decimal(message["price_paid"]),
+        base_price=Decimal(message["base_price"]), currency=Currency(message["currency"]),
+        purchase_type=PurchaseType(message["purchase_type"]), target_subscription_id=message["target_subscription_id"],
+        idempotency_key=message["idempotency_key"], change_credit=Decimal(message["change_credit"]),
+    )
+    before_panel = set(remnawave_store)
+    issued = await purchase(buyer, delivery)
+    assert issued.user_id == owner_id and issued.id != old_subscription.id
+    assert issued.plan_snapshot.plan_id == plan_id
+    assert (await purchase(buyer, delivery)).id == issued.id
+    assert set(remnawave_store) - before_panel == {issued.remnawave_user_id}
+
+    recurring = make_recurring_lifecycle(session)
+    await MarkOrderFulfilledUseCase(transaction_repository, uow, recurring).system(
+        MarkOrderFulfilledDto(payment_key=order.idempotency_key, subscription_id=issued.id)
+    )
+    paid = await transaction_repository.get_by_id(order_id)
+    assert paid.status is TransactionStatus.PAID and paid.fulfilled_subscription_id == issued.id
+    print("PASS same cabinet order: simulated payment, one provision, one panel account despite retries")
+
+    calls = []
+    gateway = _FakeYooKassaGateway(calls)
+    refund = RefundTransactionUseCase(transaction_repository, user_repository, gateway_repository,
+        settings_repository, _FakeFactory(gateway), service, events, uow, redis, recurring)
+    request = RefundTransactionDto(transaction_id=order_id, rollback_subscription=True, client_ip="127.0.0.1")
+    assert not (await refund.system(request)).refund_pending
+    with pytest.raises(ConflictError):
+        await refund.system(request)
+    assert gateway.refunded == [order_id] and calls == ["refund"]
+    assert (await transaction_repository.get_by_id(order_id)).status is TransactionStatus.REFUNDED
+    assert (await subscription_repository.get_by_id(issued.id)).status is SubscriptionStatus.DELETED
+    assert set(remnawave_store) == before_panel
+    original = await subscription_repository.get_by_id(old_subscription.id)
+    assert original.status is old_subscription.status and original.expire_at == old_subscription.expire_at
+    assert len(_YOOKASSA_REQUESTS) == 1
+    print("PASS same cabinet order: one simulated refund and access revoke; old subscription unchanged")
+
+
 async def test_cleanpay_release_image_owned_read(
     api_app: FastAPI,
     client: httpx.AsyncClient,
@@ -48,6 +127,13 @@ async def test_cleanpay_release_image_owned_read(
     fixed_checkout_offer,
     gateway_repository,
     monkeypatch,
+    session,
+    transaction_repository,
+    settings_repository,
+    redis,
+    purchase,
+    service,
+    remnawave_store,
 ) -> None:
     # Constructing the original client installs the stock fixture container on api_app.
     assert client is not None
@@ -177,6 +263,13 @@ async def test_cleanpay_release_image_owned_read(
             repeat = await cleanpay.post(path, headers=headers, json=request_body)
             assert repeat.status_code == 200 and repeat.json() == made.json()
             assert len(_YOOKASSA_REQUESTS) == 1
+            await _verify_same_order_lifecycle(
+                order_id=made.json()["order_id"], owner_id=mine.user_id, plan_id=fixed_checkout_offer.id,
+                old_subscription=mine, session=session, uow=uow, user_repository=user_repository,
+                subscription_repository=subscription_repository, transaction_repository=transaction_repository,
+                gateway_repository=gateway_repository, settings_repository=settings_repository, redis=redis,
+                purchase=purchase, service=service, remnawave_store=remnawave_store,
+            )
             assert (await cleanpay.delete("/auth/v1/session", headers=headers)).status_code == 204
             assert (await cleanpay.post(path, headers=headers, json=request_body)).status_code == 401
             assert len(_YOOKASSA_REQUESTS) == 1
