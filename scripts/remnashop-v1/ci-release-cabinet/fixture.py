@@ -26,7 +26,8 @@ from tests.fakes.remnawave import _user_payload
 from tests.modules.cabinet_auth.conftest import _EmailDispatchProvider
 from app.core.enums import Currency, PurchaseType, SubscriptionStatus, TransactionStatus
 from app.core.exceptions import ConflictError
-from app.modules.subscriptions.dto import PlanSnapshot, PlanSquadsDto, PurchaseSubscriptionDto, UpdatePlanDto
+from app.modules.plans.dto import PlanSquadsDto, UpdatePlanDto
+from app.modules.subscriptions.dto import PlanSnapshot, PurchaseSubscriptionDto
 from app.modules.transactions.dto import CheckTransactionPaymentDto, MarkOrderFulfilledDto, RefundTransactionDto
 from app.modules.transactions.gateways.base import ProviderPayment
 from app.modules.transactions.repository import TransactionRepository
