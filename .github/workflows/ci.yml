@@ -551,9 +551,11 @@ jobs:
             http://127.0.0.1:4000 "$NEXT_PUBLIC_APP_URL"
           cabinet_proof="$RUNNER_TEMP/cabinet-release-fence"
           mkdir -p "$cabinet_proof"
-          sha256sum Dockerfile scripts/security/verify-cabinet-release-fence.mjs >> "$cabinet_proof/inputs.txt"
-          git rev-parse HEAD >> "$cabinet_proof/inputs.txt"
-          docker inspect --format '{{.Image}}' clean-pay-ci-runtime >> "$cabinet_proof/inputs.txt"
+          {
+            sha256sum Dockerfile scripts/security/verify-cabinet-release-fence.mjs
+            git rev-parse HEAD
+            docker inspect --format '{{.Image}}' clean-pay-ci-runtime
+          } > "$cabinet_proof/inputs.txt"
           result=0
           node scripts/security/verify-cabinet-release-fence.mjs \
             http://127.0.0.1:4000 "$NEXT_PUBLIC_APP_URL" \
@@ -575,7 +577,7 @@ jobs:
             http://127.0.0.1:4000 "$NEXT_PUBLIC_APP_URL" clean-pay-ci-runtime 120
       - name: Preserve cabinet production flag boundary evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cabinet-release-fence
           path: ${{ runner.temp }}/cabinet-release-fence
