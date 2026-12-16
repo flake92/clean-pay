@@ -41,3 +41,25 @@ it("rejects malformed or ambiguous database replies rather than issuing a new cl
   query.mockResolvedValueOnce([{ confirmed: 1 }]);
   expect(await adapter.confirmDirectReceipt(input, input.operationId, 87)).toBe(false);
 });
+
+it("records unknown dispatch against the exact owner, operation and original claim", async () => {
+  const { query, adapter } = fixture();
+  query.mockResolvedValueOnce([{ mark_unknown: true }]);
+  const claim = "75276d03-e380-46ec-8d48-67226228f040";
+  await adapter.markUnknown(input, claim);
+  expect(query).toHaveBeenCalledExactlyOnceWith(
+    "SELECT cleanpay_native_order_rehearsal.mark_unknown($1,$2,$3,$4)",
+    ["fixture-only", 7, input.operationId, claim],
+  );
+});
+
+it("distinguishes no record from conflicting or ambiguous records", async () => {
+  const { query, adapter } = fixture();
+  query.mockResolvedValueOnce([]).mockResolvedValueOnce([{ decision: "REQUEST_CONFLICT" }])
+    .mockResolvedValueOnce([{}, {}]);
+  expect(await adapter.findOperation(input)).toEqual({ kind: "missing" });
+  expect(await adapter.findOperation(input)).toEqual({ kind: "conflict" });
+  expect(await adapter.findOperation(input)).toEqual({ kind: "do_not_resend" });
+  expect(await adapter.confirmDirectReceipt(input, input.operationId, 0)).toBe(false);
+  expect(query).toHaveBeenCalledTimes(3);
+});

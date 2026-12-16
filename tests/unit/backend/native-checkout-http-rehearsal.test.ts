@@ -183,3 +183,56 @@ describe("server-selected synthetic RUB YooKassa profile", () => {
     expect(d.journal.confirmDirectReceipt).not.toHaveBeenCalled();
   });
 });
+
+describe("checkout rejects invalid input and unavailable evidence without dispatch", () => {
+  it.each([
+    [new Request("https://cleanpay.test/rehearsal"), 405],
+    [new Request("https://cleanpay.test/rehearsal?unexpected=yes", { method: "POST" }), 400],
+    [new Request("https://cleanpay.test/rehearsal", { method: "POST", body: "{}" }), 415],
+  ])("rejects malformed transport before authorizing", async (incoming, status) => {
+    const d = fixture();
+    expect((await nativeCheckoutHttpRehearsal(incoming, d)).status).toBe(status);
+    expect(d.authorize).not.toHaveBeenCalled();
+    expect(d.send).not.toHaveBeenCalled();
+  });
+
+  it("fails closed if the journal is unavailable or has an invalid receipt", async () => {
+    const d = fixture();
+    d.findOperation.mockRejectedValueOnce(new Error("journal offline"))
+      .mockResolvedValueOnce({ kind: "confirmed", orderId: 0 });
+    expect((await nativeCheckoutHttpRehearsal(request(), d)).status).toBe(503);
+    expect((await nativeCheckoutHttpRehearsal(request(), d)).status).toBe(409);
+    expect(d.send).not.toHaveBeenCalled();
+    expect(d.journal.claim).not.toHaveBeenCalled();
+  });
+
+  it("does not reserve a plan or payment method that is no longer offered", async () => {
+    const d = fixture();
+    const res = await nativeCheckoutHttpRehearsal(request({ ...input, plan_id: 999 }), d);
+    expect(await res.json()).toEqual({ outcome: "selection_unavailable" });
+    const native = d.send.getMockImplementation()!;
+    d.send.mockImplementation((p, token, init) => p.endsWith("/methods")
+      ? Promise.resolve(Response.json({ items: [] })) : native(p, token, init));
+    const noMethod = await nativeCheckoutHttpRehearsal(request(), d);
+    expect(noMethod.status).toBe(404);
+    expect(await noMethod.json()).toEqual({ outcome: "method_unavailable" });
+    expect(d.journal.claim).not.toHaveBeenCalled();
+  });
+
+  it("returns a gateway failure if the trusted catalog fails, without reserving", async () => {
+    const d = fixture();
+    d.send.mockResolvedValueOnce(new Response("fixture unavailable", { status: 503 }));
+    const response = await nativeCheckoutHttpRehearsal(request(), d);
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ outcome: "native_rehearsal_unavailable" });
+    expect(d.journal.claim).not.toHaveBeenCalled();
+  });
+
+  it("does not return a confirmed order once the current session is gone", async () => {
+    const d = fixture();
+    d.isCurrent.mockResolvedValueOnce(true).mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    expect((await nativeCheckoutHttpRehearsal(request(), d)).status).toBe(401);
+    expect(d.journal.confirmDirectReceipt).toHaveBeenCalledOnce();
+  });
+});
