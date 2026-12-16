@@ -24,6 +24,7 @@ from app.core.exceptions import ConflictError
 from app.modules.subscriptions.dto import PlanSnapshot, PurchaseSubscriptionDto
 from app.modules.transactions.dto import CheckTransactionPaymentDto, MarkOrderFulfilledDto, RefundTransactionDto
 from app.modules.transactions.gateways.base import ProviderPayment
+from app.modules.transactions.repository import TransactionRepository
 from app.modules.transactions.usecases import MarkOrderFulfilledUseCase, RefundTransactionUseCase
 from tests.fakes.dispatch import RecordingDispatch
 from tests.fakes.events import RecordingEventPublisher
@@ -50,6 +51,12 @@ async def fixed_checkout_offer(session, plan_repository):
     assert offer.id == 77063
     return offer
 
+
+
+@pytest.fixture
+def transaction_repository(session):
+    # The upstream stock fixture is scoped to tests/modules/transactions.
+    return TransactionRepository(session)
 
 
 async def _verify_same_order_lifecycle(
