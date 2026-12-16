@@ -22,6 +22,8 @@ from decimal import Decimal
 from dishka import Provider, Scope, provide
 from remnapy import RemnawaveSDK
 from tests.modules.subscriptions.test_device_usecases import _device
+from tests.fakes.remnawave import _user_payload
+from tests.modules.cabinet_auth.conftest import _EmailDispatchProvider
 from app.core.enums import Currency, PurchaseType, SubscriptionStatus, TransactionStatus
 from app.core.exceptions import ConflictError
 from app.modules.subscriptions.dto import PlanSnapshot, PurchaseSubscriptionDto
@@ -51,11 +53,14 @@ class _CabinetPanelFixture(Provider):
 
 
 @pytest.fixture
-async def test_container(session, config, remnawave_sdk):
-    # All payment and panel requests use local fixture transports.
-    container = make_test_container(session, config, _PaymentHttpProvider(), _CabinetPanelFixture(remnawave_sdk))
-    yield container
-    await container.close()
+async def container(session, config, remnawave_sdk, email_dispatch):
+    # The cabinet client's scoped fixture reads 'container', not 'test_container'.
+    cabinet_container = make_test_container(
+        session, config, _EmailDispatchProvider(email_dispatch),
+        _PaymentHttpProvider(), _CabinetPanelFixture(remnawave_sdk),
+    )
+    yield cabinet_container
+    await cabinet_container.close()
 
 
 @pytest.fixture
@@ -157,6 +162,7 @@ async def test_cleanpay_release_image_owned_read(
     service,
     remnawave_store,
     remnawave_hwid_store,
+    remnawave_sdk,
 ) -> None:
     # Constructing the original client installs the stock fixture container on api_app.
     assert client is not None
@@ -190,10 +196,19 @@ async def test_cleanpay_release_image_owned_read(
         await user_repository.set_email(mine.user_id, address)
         mine = await subscription_repository.set_url(mine.id, "https://subscription.ci.clean-pay.dev/sub/owner")
         other = await subscription_repository.set_url(other.id, "https://subscription.ci.clean-pay.dev/sub/peer")
+    assert await api_app.state.dishka_container.get(RemnawaveSDK) is remnawave_sdk
+    remnawave_store[mine.remnawave_user_id] = _user_payload(
+        user_id=mine.remnawave_user_id, username="release-fixture-owner",
+        expire_at=mine.expire_at, hwid_device_limit=1,
+    )
     raw_hwid = "release-fixture-private-hwid"
     remnawave_hwid_store[mine.remnawave_user_id] = [
         _device(raw_hwid, mine.remnawave_user_id, platform="android", deviceModel="Fixture phone")
     ]
+    panel_devices = await remnawave_sdk.hwid.get_hwid_user(mine.remnawave_user_id)
+    assert [device.hwid for device in panel_devices.devices] == [raw_hwid]
+    print("PASS fixture preflight: cabinet and seeded panel share one local SDK and device")
+
 
 
     server = uvicorn.Server(uvicorn.Config(
