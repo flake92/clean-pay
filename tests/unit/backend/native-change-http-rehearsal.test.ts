@@ -109,3 +109,46 @@ describe("fixed-term CHANGE checkout fixture only", () => {
     expect(f.calls).toEqual([]);
   });
 });
+
+
+describe("server-selected synthetic RUB YooKassa plan change", () => {
+  function rubSetup(quoteCurrency = "RUB", target = 2) {
+    const d = fixture();
+    const stock = d.deps.send;
+    return { ...d, deps: {
+      ...d.deps, profile: {currency:"RUB",gateway:"YOOKASSA"} as const,
+      async send(path: string, token: string, init: Parameters<typeof stock>[2]) {
+        const response = await stock(path, token, init);
+        if (path === paths.catalog) return Response.json({items:[{id:9301,durations:[{days:30,prices:[{currency:"RUB"}]}]}]});
+        if (path === paths.methods) return Response.json({items:[{gateway_type:"YOOKASSA",currency:"RUB",recurring_required:false}]});
+        if (path === paths.quote) return Response.json({currency:quoteCurrency,final_price:"1.00"});
+        if (path === paths.order) return Response.json({ ...await response.json(), currency:"RUB",gateway_type:"YOOKASSA",target_subscription_id:target});
+        return response;
+      },
+    }};
+  }
+
+  it("binds a RUB order to the exact owned plan-change target", async () => {
+    const d = rubSetup();
+    const r = await nativeChangeHttpRehearsal(request(), d.deps);
+    expect(r.status).toBe(201);
+    expect(await r.json()).toEqual({outcome:"order_confirmed",order_id:81});
+    expect(JSON.parse(d.calls.find(call => call.path === paths.checkout)?.body ?? "{}")).toMatchObject({
+      currency:"RUB", gateway_type:"YOOKASSA", target_subscription_id:2, purchase_type:"CHANGE", expected_price:"1.00",
+    });
+    const retry = await nativeChangeHttpRehearsal(request(), d.deps);
+    expect(retry.status).toBe(200);
+    expect(d.calls.filter(call => call.path === paths.checkout)).toHaveLength(1);
+  });
+
+  it("does not reserve after a currency mismatch and does not confirm the wrong target", async () => {
+    const wrongQuote = rubSetup("USD");
+    expect((await nativeChangeHttpRehearsal(request(), wrongQuote.deps)).status).toBe(502);
+    expect(wrongQuote.calls.filter(call => call.path === paths.checkout)).toHaveLength(0);
+    const wrongTarget = rubSetup("RUB", 7);
+    const rejected = await nativeChangeHttpRehearsal(request(), wrongTarget.deps);
+    expect(rejected.status).toBe(409);
+    expect(await rejected.json()).toEqual({outcome:"do_not_resend"});
+    expect(wrongTarget.deps.journal.confirmDirectReceipt).not.toHaveBeenCalled();
+  });
+});

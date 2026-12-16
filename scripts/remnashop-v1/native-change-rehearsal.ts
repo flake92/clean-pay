@@ -1,13 +1,13 @@
+import { isNativeOrderProfile, nativeTwoDecimalMinor, type NativeOrderProfile } from "./native-checkout-rehearsal";
+
 // Fixture only: fixed-term native CHANGE quote/order proof. Not wired to an application route.
-export type NativeChangeIntent = {
+export type NativeChangeIntent = NativeOrderProfile & {
   accountId: number;
   operationId: string;
   subscriptionId: number;
   planId: number;
   durationDays: number;
   amountMinor: number;
-  currency: "USD";
-  gateway: "HELEKET";
 };
 
 type Claim =
@@ -44,21 +44,12 @@ function object(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-// USD only in this rehearsal: reject fractions of a cent and never round a float.
-function usdMinor(value: unknown) {
-  if (typeof value !== "string" || !/^\d{1,14}(?:\.\d{1,12})?$/u.test(value)) return null;
-  const [whole, fraction = ""] = value.split(".");
-  if (/[^0]/u.test(fraction.slice(2))) return null;
-  const cents = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0").slice(0, 2));
-  return cents <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(cents) : null;
-}
-
 function proveOwnOrder(raw: unknown, orderId: number, intent: NativeChangeIntent) {
   const r = object(raw);
   return r?.id === orderId && r.plan_id === intent.planId && r.duration_days === intent.durationDays
     && r.currency === intent.currency && r.gateway_type === intent.gateway
     && r.purchase_type === "CHANGE" && r.target_subscription_id === intent.subscriptionId
-    && r.status === "PENDING" && usdMinor(r.final_price) === intent.amountMinor;
+    && r.status === "PENDING" && nativeTwoDecimalMinor(r.final_price) === intent.amountMinor;
 }
 
 export async function dispatchNativeChange(
@@ -66,7 +57,7 @@ export async function dispatchNativeChange(
 ): Promise<NativeChangeOutcome> {
   if (!positive(intent.accountId, MAX_INT) || !positive(intent.planId, MAX_INT) || !positive(intent.subscriptionId, MAX_INT)
     || !positive(intent.durationDays, MAX_INT) || !positive(intent.amountMinor)
-    || !UUID.test(intent.operationId) || intent.currency !== "USD" || intent.gateway !== "HELEKET") {
+    || !UUID.test(intent.operationId) || !isNativeOrderProfile(intent)) {
     return { kind: "invalid_intent" };
   }
 
