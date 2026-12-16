@@ -501,6 +501,12 @@ jobs:
             --mount "type=bind,source=$GITHUB_WORKSPACE/scripts/security/fixtures/runtime-probe.mjs,target=/run/cleanpay-probe.mjs,readonly" \
             --env DATABASE_URL \
             --env CLEAN_PAY_RUNTIME_ROLE=application \
+            --env CLEAN_PAY_V1_REQUEST_CODE=true \
+            --env CLEAN_PAY_V1_NATIVE_SESSION=true \
+            --env CLEAN_PAY_V1_NATIVE_REFRESH=true \
+            --env CLEAN_PAY_V1_CABINET_CONNECT_PREVIEW=true \
+            --env CLEAN_PAY_V1_SUBSCRIPTION_LIST=true \
+            --env CLEAN_PAY_V1_SUBSCRIPTION_CONNECT=true \
             --env REDIS_URL \
             --env APP_URL \
             --env NEXT_PUBLIC_APP_URL \
@@ -543,6 +549,18 @@ jobs:
             'http://127.0.0.1:4000/_next/image?url=%2Fclean-pay-logo.png&w=64&q=75'
           node scripts/security/verify-server-action-boundary.mjs \
             http://127.0.0.1:4000 "$NEXT_PUBLIC_APP_URL"
+          cabinet_proof="$RUNNER_TEMP/cabinet-release-fence"
+          mkdir -p "$cabinet_proof"
+          sha256sum Dockerfile scripts/security/verify-cabinet-release-fence.mjs >> "$cabinet_proof/inputs.txt"
+          git rev-parse HEAD >> "$cabinet_proof/inputs.txt"
+          docker inspect --format '{{.Image}}' clean-pay-ci-runtime >> "$cabinet_proof/inputs.txt"
+          result=0
+          node scripts/security/verify-cabinet-release-fence.mjs \
+            http://127.0.0.1:4000 "$NEXT_PUBLIC_APP_URL" \
+            > "$cabinet_proof/stdout.log" 2> "$cabinet_proof/stderr.log" || result=$?
+          printf '%s\n' "$result" > "$cabinet_proof/result.exit"
+          cat "$cabinet_proof/stdout.log" "$cabinet_proof/stderr.log"
+          test "$result" = 0
           docker exec clean-pay-ci-runtime node /run/cleanpay-probe.mjs app
           test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' clean-pay-ci-runtime)" = true
           if docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' clean-pay-ci-runtime \
@@ -555,6 +573,14 @@ jobs:
           docker logs clean-pay-ci-runtime 2>&1 | grep --quiet 'event=production_environment_validated'
           node scripts/security/verify-app-graceful-request.mjs \
             http://127.0.0.1:4000 "$NEXT_PUBLIC_APP_URL" clean-pay-ci-runtime 120
+      - name: Preserve cabinet production flag boundary evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cabinet-release-fence
+          path: ${{ runner.temp }}/cabinet-release-fence
+          if-no-files-found: warn
+          retention-days: 10
       - name: Verify the full hardened migration and worker topology
         run: bash scripts/security/verify-runtime-sandbox.sh clean-pay:ci clean-pay-migration:ci
       - name: Generate application image SBOM
