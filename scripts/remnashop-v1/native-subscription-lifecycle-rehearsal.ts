@@ -34,7 +34,11 @@ export function isolatedSubscriptionLifecycle(
         return Number.isSafeInteger(prior.orderId) && prior.orderId > 0
           ? { kind: "already_confirmed", orderId: prior.orderId } : { kind: "do_not_resend" };
       }
-      if (prior.kind === "do_not_resend" || prior.kind === "conflict") return { kind: prior.kind };
+      if (prior.kind === "conflict") return { kind: "conflict" };
+      if (prior.kind === "do_not_resend") {
+        await query("SELECT cleanpay_subscription_lifecycle_rehearsal.record_blocked($1,$2,$3,$4,$5)", key(intent));
+        return { kind: "do_not_resend" };
+      }
       const rows = await query(
         "SELECT cleanpay_subscription_lifecycle_rehearsal.reserve($1,$2,$3,$4,$5) AS won",
         key(intent),

@@ -44,7 +44,7 @@ const provider = (kind:"RENEW"|"CHANGE",intent:NativeRenewalIntent,id:number) =>
 try {
   const phase = process.argv[2];
   if (phase==="seed") {
-    for (const ddl of ["native-order-dispatch","native-renewal-dispatch","native-change-dispatch","native-subscription-lifecycle"]) {
+    for (const ddl of ["native-order-dispatch","native-renewal-dispatch-lifecycle","native-change-dispatch-lifecycle","native-subscription-lifecycle"]) {
       await first.query(await readFile(new URL("./scripts/remnashop-v1/"+ddl+"-rehearsal.sql",import.meta.url),"utf8"));
     }
     assert.deepEqual(await dispatchNativeRenewal(a,renew.journal,provider("RENEW",a,87)),
@@ -65,6 +65,10 @@ try {
     assert.equal(await renew.releaseApplied(uncertain,{...certified,subscriptionId:8,orderId:89}),false);
     const settled = await Promise.all([renew.releaseApplied(a,certified),renew.releaseApplied(a,certified)]);
     assert.deepEqual(settled.sort(),[false,true]);
+    const retained = (await first.query("SELECT order_id,state,applied_at FROM cleanpay_native_renewal_rehearsal.dispatch WHERE order_id=87")).rows;
+    assert.equal(retained.length,1);
+    assert.equal(retained[0].state,"ORDER_CONFIRMED");
+    assert.ok(retained[0].applied_at instanceof Date);
     assert.deepEqual(await dispatchNativeRenewal(a,renew.journal,provider("RENEW",a,87)),
       {kind:"order_confirmed",orderId:87,replayed:true});
     assert.deepEqual(await dispatchNativeChange(b,change.journal,provider("CHANGE",b,88)),{kind:"do_not_resend"});
@@ -82,6 +86,16 @@ try {
     )).rows;
     assert.deepEqual(rows,[{target:4,state:"active",n:1},{target:4,state:"applied",n:1},
       {target:4,state:"blocked",n:2},{target:8,state:"active",n:1}]);
-    console.log("PASS after restart: one verified release, old receipt replayed, losing key held, one legitimate next dispatch");
+    const firstChange = {...b,subscriptionId:17,operationId:"11b40da9-e380-46ec-8d48-71226228f021"};
+    const subsequentRenew = {...a,subscriptionId:17,operationId:"11b40da9-e380-46ec-8d48-71226228f022"};
+    assert.deepEqual(await dispatchNativeChange(firstChange,change.journal,provider("CHANGE",firstChange,93)),
+      {kind:"order_confirmed",orderId:93,replayed:false});
+    assert.equal(await change.releaseApplied(firstChange,{...certified,kind:"CHANGE",subscriptionId:17,orderId:93}),true);
+    assert.deepEqual(await dispatchNativeRenewal(subsequentRenew,renew.journal,provider("RENEW",subsequentRenew,94)),
+      {kind:"order_confirmed",orderId:94,replayed:false});
+    assert.deepEqual(await dispatchNativeChange(firstChange,change.journal,provider("CHANGE",firstChange,93)),
+      {kind:"order_confirmed",orderId:93,replayed:true});
+    assert.equal(calls,3);
+    console.log("PASS after restart: one verified release, old receipt replayed, losing key held, one legitimate next dispatch in each direction");
   }
 } finally { await Promise.all([first.end(),second.end()]); }
