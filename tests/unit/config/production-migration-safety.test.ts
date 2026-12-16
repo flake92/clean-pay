@@ -186,7 +186,10 @@ describe("production migration safety", () => {
     expect(cleanPayRehearsal).toContain("20260810013000_preserve_account_merge_target_telegram");
     expect(cleanPayRehearsal).toContain("20260813090000_add_payment_owner_change_fence");
     expect(cleanPayRehearsal).toContain("20260813091000_add_remnashop_refresh_recovery");
-    expect(cleanPayRehearsal).toContain("docker build --pull --target migration");
+    expect(cleanPayRehearsal).toContain('docker build "${ci_dockerfile_args[@]}" --pull --target migration');
+    expect(cleanPayRehearsal).toContain('${GITHUB_ACTIONS:-} == true && ${CLEAN_PAY_CI_REGISTRY_MIRRORS:-} == 1');
+    expect(cleanPayRehearsal).toContain('write-ci-registry-dockerfile.sh" --verify');
+    expect(cleanPayRehearsal).toContain("CI migration recipe differs from exact renderer output");
     for (const exactImageInput of [
       "CLEAN_PAY_REHEARSAL_EXTERNAL_MIGRATION_IMAGE",
       "CLEAN_PAY_REHEARSAL_EXPECTED_IMAGE_ID",

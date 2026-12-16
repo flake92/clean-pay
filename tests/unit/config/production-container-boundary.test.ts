@@ -98,16 +98,26 @@ describe("production container boundary", () => {
   });
 
   it("pins every PostgreSQL and Redis operational image reference by digest", () => {
+    const pg = "postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73";
+    const redis = "redis:7-alpine@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf";
+    const valkey = "valkey/valkey:9-alpine@sha256:de31910896150d5e754a07d57d227cfdde4e258ddd0d1aa4607f2d2f95843715";
+    const pgMirror = "public.ecr.aws/docker/library/postgres@" + pg.split("@")[1];
+    const composeDefault = (name: string, ref: string) => "${" + name + ":-" + ref + "}";
+    const devPg = composeDefault("CLEAN_PAY_CI_POSTGRES_IMAGE", pg);
+    const exactByPath: Record<string, string[]> = {
+      ".devcontainer/docker-compose.yml": [
+        devPg, devPg, composeDefault("CLEAN_PAY_CI_REDIS_IMAGE", redis),
+        composeDefault("CLEAN_PAY_CI_VALKEY_IMAGE", valkey),
+      ],
+      ".github/workflows/ci.yml": [pgMirror, pgMirror],
+      "docker-compose.yml": [pg, redis],
+      "deploy/prod/docker-compose.yml": [pg, redis],
+    };
     for (const [path, source] of operationalYamlImageSources) {
-      const references = [...source.matchAll(
-        /^\s*image:\s*["']?((?:postgres|redis|valkey\/valkey):[A-Za-z0-9][A-Za-z0-9._-]*(?:@sha256:[a-f0-9]{64})?)/gm,
-      )].map((match) => match[1]!);
-      expect(references.length, `${path}: data-service images`).toBeGreaterThan(0);
-      for (const reference of references) {
-        expect(reference, `${path}: ${reference}`).toMatch(
-          /@sha256:[a-f0-9]{64}$/,
-        );
-      }
+      const refs = [...source.matchAll(/^\s*image:\s*["']?([^\s"']+)/gm)]
+        .map((match) => match[1]!)
+        .filter((ref) => /postgres|redis|valkey/u.test(ref));
+      expect(refs.sort(), path).toEqual(exactByPath[path]!.sort());
     }
     for (const [path, source] of operationalHelperImageSources) {
       const references = source.match(
@@ -218,7 +228,7 @@ describe("production container boundary", () => {
     expect(dataServiceSandbox).toContain(
       "timeout --signal=TERM --kill-after=10s 180s",
     );
-    expect(dataServiceSandbox).toContain("compose config --images postgres redis");
+    expect(dataServiceSandbox).toContain("compose config --format json postgres redis");
     expect(dataServiceSandbox).toContain("for attempt in 1 2");
     expect(dataServiceSandbox).toContain("docker_bounded pull --quiet");
     expect(dataServiceSandbox).toContain("--pull never postgres redis");
@@ -228,8 +238,11 @@ describe("production container boundary", () => {
     expect(dataServiceSandbox).toContain(
       "redis:7-alpine@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf",
     );
-    expect(dataServiceSandbox).toContain("postgres_image_count != 1");
-    expect(dataServiceSandbox).toContain("redis_image_count != 1");
+    expect(dataServiceSandbox).toContain('node "$PIN_VERIFIER" resolve "$DATA_IMAGE_MODE"');
+    expect(dataServiceSandbox).toContain('node "$PIN_VERIFIER" metadata "$DATA_IMAGE_MODE" "$role"');
+    expect(dataServiceSandbox.indexOf('node "$PIN_VERIFIER" metadata')).toBeLessThan(
+      dataServiceSandbox.indexOf("compose up --detach"),
+    );
     expect(dataServiceSandbox).toContain("docker_bounded image inspect");
     expect(dataServiceSandbox).toContain("docker_bounded exec");
     expect(dataServiceSandbox).toContain(
@@ -412,7 +425,10 @@ describe("production container boundary", () => {
       'readonly COMPOSE_MANIFEST="$ROOT_DIR/deploy/prod/docker-compose.yml"',
     );
     expect(imageRollbackRehearsal).toContain('    COMPOSE_FILE \\');
-    expect(imageRollbackRehearsal).toContain('-f "$COMPOSE_MANIFEST" "$@"');
+    expect(imageRollbackRehearsal).toContain('compose_layers=(-f "$COMPOSE_MANIFEST")');
+    expect(imageRollbackRehearsal).toContain('if [[ ${CLEAN_PAY_CI_REGISTRY_MIRRORS:-} == 1 ]]; then');
+    expect(imageRollbackRehearsal).toContain('compose_layers+=(-f "$ROOT_DIR/scripts/security/fixtures/ci-data-service-registry.compose.yml")');
+    expect(imageRollbackRehearsal).toContain('"${compose_layers[@]}" "$@"');
     expect(imageRollbackRehearsal).not.toContain("readonly COMPOSE_FILE=");
     expect(imageRollbackRehearsal).toContain(
       'cmp --silent -- "$TARGET_ENV_FILE" "$ROLLBACK_ENV_FILE"',

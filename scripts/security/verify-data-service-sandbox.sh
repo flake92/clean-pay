@@ -3,6 +3,8 @@ set -Eeuo pipefail
 
 readonly PROJECT_NAME="clean-pay-data-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-0}-$$-$RANDOM"
 readonly SOURCE_COMPOSE_FILE="docker-compose.yml"
+readonly PIN_VERIFIER="scripts/security/verify-data-service-image-pins.mjs"
+DATA_IMAGE_MODE=local
 readonly POSTGRES_ORIGIN="postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73"
 POSTGRES_IMAGE=$POSTGRES_ORIGIN
 if [[ ${CLEAN_PAY_CI_REGISTRY_MIRRORS:-} == 1 ]]; then
@@ -35,11 +37,13 @@ readonly COMPOSE_FILE="$TEMPORARY_PROJECT_DIR/docker-compose.yml"
 # operator's repository environment files.
 cp -- "$SOURCE_COMPOSE_FILE" "$COMPOSE_FILE"
 if [[ ${CLEAN_PAY_CI_REGISTRY_MIRRORS:-} == 1 ]]; then
+  DATA_IMAGE_MODE=mirror
   for image in "$POSTGRES_ORIGIN" "$REDIS_ORIGIN"; do
     [[ $(grep -Fxc "    image: $image" "$COMPOSE_FILE") == 1 ]] || exit 1
   done
-  sed -i -e "s|^    image: $POSTGRES_ORIGIN\\$|    image: $POSTGRES_IMAGE|" \
-    -e "s|^    image: $REDIS_ORIGIN\\$|    image: $REDIS_IMAGE|" "$COMPOSE_FILE"
+  # Pass a second Compose file instead of substituting YAML source with sed.
+  printf 'services:\n  postgres:\n    image: %s\n  redis:\n    image: %s\n' \
+    "$POSTGRES_IMAGE" "$REDIS_IMAGE" > "$TEMPORARY_PROJECT_DIR/registry.compose.yml"
 fi
 printf '%s\n' \
   'NEXT_PUBLIC_APP_URL=https://sandbox.clean-pay.invalid' \
@@ -72,8 +76,12 @@ export POSTGRES_USER="clean_pay_sandbox"
 export POSTGRES_PASSWORD="sandbox-postgres-password-not-real"
 
 compose() {
+  local -a layers=(--file "$COMPOSE_FILE")
+  if [[ $DATA_IMAGE_MODE == mirror ]]; then
+    layers+=(--file "$TEMPORARY_PROJECT_DIR/registry.compose.yml")
+  fi
   timeout --signal=TERM --kill-after=10s 180s \
-    docker compose --project-name "$PROJECT_NAME" --file "$COMPOSE_FILE" "$@"
+    docker compose --project-name "$PROJECT_NAME" "${layers[@]}" "$@"
 }
 
 docker_bounded() {
@@ -161,29 +169,21 @@ assert_contains() {
   fi
 }
 
-data_service_image_output="$(compose config --images postgres redis)"
+data_service_image_output="$(compose config --format json postgres redis |
+  node "$PIN_VERIFIER" resolve "$DATA_IMAGE_MODE")"
 mapfile -t data_service_images <<< "$data_service_image_output"
 if (( ${#data_service_images[@]} != 2 )); then
   printf 'compose did not resolve exactly two data-service images\n' >&2
   exit 1
 fi
-postgres_image_count=0
-redis_image_count=0
-for image in "${data_service_images[@]}"; do
-  case "$image" in
-    "$POSTGRES_IMAGE") ((postgres_image_count += 1)) ;;
-    "$REDIS_IMAGE") ((redis_image_count += 1)) ;;
-    *)
-      printf 'compose resolved a data-service image outside the pinned allowlist\n' >&2
-      exit 1
-      ;;
-  esac
+for i in 0 1; do
+  image="${data_service_images[$i]}"
+  role=postgres
+  if (( i == 1 )); then role=redis; fi
   pull_data_service_image "$image"
+  docker_bounded image inspect --format '{{json .}}' "$image" |
+    node "$PIN_VERIFIER" metadata "$DATA_IMAGE_MODE" "$role"
 done
-if (( postgres_image_count != 1 || redis_image_count != 1 )); then
-  printf 'compose did not resolve the exact pinned data-service image set\n' >&2
-  exit 1
-fi
 
 compose up --detach --wait --wait-timeout 120 --pull never postgres redis
 
