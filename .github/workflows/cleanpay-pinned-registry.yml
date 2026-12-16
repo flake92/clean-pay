@@ -1,0 +1,40 @@
+name: CleanPay pinned registry availability
+on:
+  push:
+    branches:
+      - migration/remnashop-v1.1-remnawave-3.4
+    paths:
+      - ".github/workflows/cleanpay-pinned-registry.yml"
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'flake92/clean-pay' && github.ref == 'refs/heads/migration/remnashop-v1.1-remnawave-3.4'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dependency: PostgreSQL
+            image: public.ecr.aws/docker/library/postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
+          - dependency: Redis
+            image: public.ecr.aws/docker/library/redis@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf
+          - dependency: Valkey
+            image: ghcr.io/valkey-io/valkey@sha256:de31910896150d5e754a07d57d227cfdde4e258ddd0d1aa4607f2d2f95843715
+    name: "${{ matrix.dependency }} pinned layers"
+    steps:
+      - name: Fetch and verify the exact public image (do not run it)
+        env:
+          REF: "${{ matrix.image }}"
+        run: |
+          set -euo pipefail
+          expected="${REF#*@sha256:}"
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          dir="$(mktemp -d)"
+          export DOCKER_CONFIG="$dir"
+          trap 'rm -rf -- "$dir"' EXIT
+          docker pull --platform linux/amd64 "$REF"
+          docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$REF" | grep -Fx -- "$REF"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$REF")" = linux/amd64
+          printf 'PASS exact amd64 image pulled; no container started: %s\n' "$REF"
