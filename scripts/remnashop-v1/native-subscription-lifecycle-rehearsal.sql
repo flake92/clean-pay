@@ -39,12 +39,12 @@ END $$;
 CREATE FUNCTION cleanpay_subscription_lifecycle_rehearsal.record_blocked(
   p_connector text, p_target integer, p_owner integer, p_operation uuid, p_kind text
 ) RETURNS void
-LANGUAGE sql SET search_path = pg_catalog AS $
+LANGUAGE sql SET search_path = pg_catalog AS $$
   INSERT INTO cleanpay_subscription_lifecycle_rehearsal.attempt
     (connector,target,owner_id,operation_id,kind,state)
   VALUES (p_connector,p_target,p_owner,p_operation,p_kind,'blocked')
   ON CONFLICT DO NOTHING
-$;
+$$;
 
 CREATE FUNCTION cleanpay_subscription_lifecycle_rehearsal.settle_applied(
   p_connector text, p_target integer, p_owner integer, p_operation uuid, p_kind text, p_order bigint

@@ -1,0 +1,85 @@
+name: RemnaShop reviewed release candidate
+on:
+  push:
+    branches:
+      - migration/remnashop-v1.1-remnawave-3.4
+    paths:
+      - ".github/workflows/remnashop-reviewed-candidate.yml"
+      - "scripts/remnashop-v1/ci-update-candidate/**"
+permissions:
+  contents: read
+concurrency:
+  group: remnashop-reviewed-candidate-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  review:
+    if: github.repository == 'flake92/clean-pay' && github.ref == 'refs/heads/migration/remnashop-v1.1-remnawave-3.4'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      ready: ${{ steps.manifest.outputs.ready }}
+      from_sha: ${{ steps.manifest.outputs.from_sha }}
+      to_sha: ${{ steps.manifest.outputs.to_sha }}
+      from_revision: ${{ steps.manifest.outputs.from_revision }}
+      to_revision: ${{ steps.manifest.outputs.to_revision }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .node-version
+      - name: Validate manifest and official GitHub release references
+        id: manifest
+        run: |
+          set -euo pipefail
+          node --test scripts/remnashop-v1/ci-update-candidate/verify-candidate.test.mjs
+          node scripts/remnashop-v1/ci-update-candidate/verify-candidate.mjs scripts/remnashop-v1/ci-update-candidate/candidate.json
+  upgrade:
+    needs: review
+    if: needs.review.outputs.ready == 'true'
+    name: Reviewed release upgrade and restore
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      FROM_SHA: ${{ needs.review.outputs.from_sha }}
+      TO_SHA: ${{ needs.review.outputs.to_sha }}
+      FROM_REVISION: ${{ needs.review.outputs.from_revision }}
+      TO_REVISION: ${{ needs.review.outputs.to_revision }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: remnashop/remnashop
+          ref: ${{ env.FROM_SHA }}
+          path: upgrade-from
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: remnashop/remnashop
+          ref: ${{ env.TO_SHA }}
+          path: upgrade-to
+          persist-credentials: false
+      - name: Install pinned test environments
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/upgrade-evidence"
+          test "$(git -C upgrade-from rev-parse HEAD)" = "$FROM_SHA"
+          test "$(git -C upgrade-to rev-parse HEAD)" = "$TO_SHA"
+          python3 -m venv "$RUNNER_TEMP/upgrade-uv"
+          "$RUNNER_TEMP/upgrade-uv/bin/pip" install --disable-pip-version-check uv==0.9.18
+          for checkout in upgrade-from upgrade-to; do
+            (cd "$checkout/backend"; "$RUNNER_TEMP/upgrade-uv/bin/uv" sync --locked --group dev --no-install-project --python 3.12)
+          done
+      - name: Forward, no-op, restore in disposable PostgreSQL
+        run: bash scripts/remnashop-v1/ci-upgrade/run.sh
+      - name: Upload safe evidence (no database dump)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: reviewed-upgrade-proof
+          path: ${{ runner.temp }}/upgrade-evidence
+          if-no-files-found: warn
+          retention-days: 10
