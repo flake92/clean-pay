@@ -8,6 +8,33 @@ import uvicorn
 from fastapi import FastAPI
 from app.modules.subscriptions.repository import SubscriptionRepository
 from tests.modules.subscriptions.factories import create_subscription
+from sqlalchemy import text
+from tests.modules.transactions.test_public_router import (
+    _PaymentHttpProvider,
+    _YOOKASSA_REQUESTS,
+    _enable_yookassa,
+    make_test_container,
+    plan as checkout_plan,
+)
+from uuid import uuid4
+
+
+@pytest.fixture
+async def test_container(session, config):
+    # All payment requests terminate inside stock RemnaShop's local mock transport.
+    container = make_test_container(session, config, _PaymentHttpProvider())
+    yield container
+    await container.close()
+
+
+@pytest.fixture
+async def fixed_checkout_offer(session, plan_repository):
+    await session.execute(text("SELECT setval(pg_get_serial_sequence('plans', 'id'), 77063, false)"))
+    # Use the exact stock checkout fixture on both pinned targets.
+    offer = await checkout_plan.__wrapped__(plan_repository)
+    assert offer.id == 77063
+    return offer
+
 
 
 async def test_cleanpay_release_image_owned_read(
@@ -17,10 +44,14 @@ async def test_cleanpay_release_image_owned_read(
     uow: UnitOfWork,
     user_repository: UserRepository,
     subscription_repository: SubscriptionRepository,
+    fixed_checkout_offer,
+    gateway_repository,
 ) -> None:
     # Constructing the original client installs the stock fixture container on api_app.
     assert client is not None
     address = "cabinet-owner@example.com"
+    await _enable_yookassa(gateway_repository)
+    _YOOKASSA_REQUESTS.clear()
     async with uow:
         mine = await create_subscription(
             subscription_repository, user_repository, telegram_id=77061, remnawave_user_id=77061
@@ -94,9 +125,44 @@ async def test_cleanpay_release_image_owned_read(
             assert (await cleanpay.post(connect + str(other.id), headers=headers)).status_code == 404
             assert (await cleanpay.post("/auth/v1/session/catalog", headers=headers)).status_code == 404
 
+            assert "Оформить тестовый заказ" in cabinet.text
+            path = "/cabinet/checkout/rehearsal"
+            request_body = {
+                "operation_id": str(uuid4()), "plan_id": fixed_checkout_offer.id,
+                "duration_days": 30, "approved_price_minor": 50000,
+            }
+            stale = await cleanpay.post(path, headers=headers, json={**request_body, "approved_price_minor": 49999})
+            assert stale.status_code == 409 and stale.json() == {"outcome": "price_changed"}
+            assert not _YOOKASSA_REQUESTS
+
+            made = await cleanpay.post(path, headers=headers, json=request_body)
+            assert made.status_code == 201
+            assert set(made.json()) == {"outcome", "order_id"} and made.json()["outcome"] == "order_confirmed"
+            assert len(_YOOKASSA_REQUESTS) == 1
+
+            restart = await asyncio.create_subprocess_exec(
+                "docker", "restart", os.environ["CLEAN_PAY_CABINET_TEST_CONTAINER"],
+                stdout=asyncio.subprocess.DEVNULL,
+            )
+            assert await asyncio.wait_for(restart.wait(), timeout=25) == 0
+            for _ in range(60):
+                try:
+                    health = await cleanpay.get("/api/health/liveness", timeout=1)
+                    if health.status_code == 200:
+                        break
+                except httpx.TransportError:
+                    pass
+                await asyncio.sleep(0.25)
+            else:
+                raise AssertionError("release process failed health check after restart")
+            repeat = await cleanpay.post(path, headers=headers, json=request_body)
+            assert repeat.status_code == 200 and repeat.json() == made.json()
+            assert len(_YOOKASSA_REQUESTS) == 1
             assert (await cleanpay.delete("/auth/v1/session", headers=headers)).status_code == 204
+            assert (await cleanpay.post(path, headers=headers, json=request_body)).status_code == 401
+            assert len(_YOOKASSA_REQUESTS) == 1
             assert (await cleanpay.post("/auth/v1/session/subscriptions", headers=headers)).status_code == 401
     finally:
         server.should_exit = True
         await asyncio.wait_for(serve, timeout=10)
-    print("PASS release image: OTP, owned subscription/link, writes closed, session revoked")
+    print("PASS release image: OTP, owned subscription, checkout button, one simulated order, replay after restart, revoked session")

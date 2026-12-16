@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Client } from "pg";
 import { handleNativeCheckout } from "@/backend/integrations/remnashop/native-checkout-http";
 import { makeNativeOrderRehearsalJournal } from "@/backend/integrations/remnashop/native-order-rehearsal-journal";
@@ -24,14 +25,39 @@ function connectionString() {
   return null;
 }
 
+function allowedReleaseCheckout() {
+  return isolatedReleaseCabinetEnabled(process.env)
+    && process.env.CLEAN_PAY_V1_ISOLATED_RELEASE_CHECKOUT === "true"
+    && nativeCabinetReadSessionEnabled();
+}
+
+/** The opaque scope namespaces browser retries; it is never used for authorization. */
+export async function releaseCabinetCheckoutProps(request: Request) {
+  if (!allowedReleaseCheckout() || !connectionString()) return null;
+  const match = /^(\d{1,10}):(\d{1,10}):(\d{1,16})$/u.exec(process.env.CLEAN_PAY_V1_RELEASE_CHECKOUT_OFFER ?? "");
+  if (!match) return null;
+  const [planId, durationDays, amountMinor] = match.slice(1).map(Number);
+  if (!Number.isSafeInteger(amountMinor) || amountMinor < 1
+    || planId < 1 || planId > 2147483647 || durationDays < 1 || durationDays > 2147483647) return null;
+  const handle = readNativeSessionHandle(request);
+  if (!handle) return null;
+  try {
+    const actor = await loadNativeSession(nativeOrigin(), handle);
+    if (!actor || actor.canonicalEmail !== fixtureOwner) return null;
+    const sessionScope = createHash("sha256").update("release-cabinet-checkout:").update(handle).digest("hex").slice(0, 32);
+    return { enabled: true, sessionScope, selection: { planId, durationDays, amountMinor } };
+  } catch {
+    return null;
+  }
+}
+
 function empty(status: number) {
   return new Response(null, { status, headers: { "cache-control": "no-store" } });
 }
 
 /** CI-only write exercise: requires the pinned cabinet stand, synthetic owner and dedicated database. */
 export async function releaseCabinetCheckout(request: Request) {
-  if (!isolatedReleaseCabinetEnabled(process.env) || process.env.CLEAN_PAY_V1_ISOLATED_RELEASE_CHECKOUT !== "true"
-    || !nativeCabinetReadSessionEnabled()) return empty(404);
+  if (!allowedReleaseCheckout()) return empty(404);
   const connection = connectionString();
   if (!connection) return empty(404);
   const validateSource = (r: Request) => validateRequestSource({ headers: r.headers, trustedAppUrl: getEnv().publicAppUrl }).ok;

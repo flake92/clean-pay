@@ -21,6 +21,7 @@ vi.mock("../../../src/backend/integrations/remnashop/native-checkout-http", () =
 }));
 
 import { POST } from "../../../src/app/cabinet/checkout/rehearsal/route";
+import { releaseCabinetCheckoutProps } from "../../../src/app/_composition/release-cabinet-checkout";
 
 const request = () => new Request("https://pay.ci.clean-pay.dev/cabinet/checkout/rehearsal", { method: "POST" });
 
@@ -54,6 +55,26 @@ describe("release cabinet checkout fixture boundary", () => {
     expect(mock.connect).not.toHaveBeenCalled();
     expect(mock.upstream).not.toHaveBeenCalled();
   });
+
+  it("only exposes the stand offer for the fixture owner, with a non-cookie retry namespace", async () => {
+    vi.stubEnv("CLEAN_PAY_V1_RELEASE_CHECKOUT_OFFER", "8:30:1250");
+    const props = await releaseCabinetCheckoutProps(request());
+    expect(props).toMatchObject({ enabled: true, selection: { planId: 8, durationDays: 30, amountMinor: 1250 } });
+    expect(props?.sessionScope).toMatch(/^[a-f0-9]{32}$/u);
+    expect(props?.sessionScope).not.toBe("a".repeat(32));
+    expect((await releaseCabinetCheckoutProps(request()))?.sessionScope).toBe(props?.sessionScope);
+    mock.session.mockResolvedValueOnce({ canonicalEmail: "cabinet-peer@example.com" });
+    expect(await releaseCabinetCheckoutProps(request())).toBeNull();
+    expect(mock.connect).not.toHaveBeenCalled();
+  });
+
+  it.each(["", "8:0:1250", "2147483648:30:1250", "8:30:9007199254740992"])(
+    "does not read a session for invalid stand offer %s", async (offer) => {
+      vi.stubEnv("CLEAN_PAY_V1_RELEASE_CHECKOUT_OFFER", offer);
+      expect(await releaseCabinetCheckoutProps(request())).toBeNull();
+      expect(mock.session).not.toHaveBeenCalled();
+    },
+  );
 
   it("rejects foreign source and non-fixture identities before accessing the database", async () => {
     mock.source.mockReturnValueOnce({ ok: false });

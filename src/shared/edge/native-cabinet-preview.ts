@@ -34,3 +34,10 @@ export function needsNativeCabinetServerGate(
   return nativeCabinetPreviewEnabled(env) && (method === "GET" || method === "HEAD")
     && pathname === "/cabinet" && searchParams.getAll("native").includes("connect");
 }
+
+/** Pass only the isolated POST to its server-side native session and source checks. */
+export function needsReleaseCabinetCheckoutGate(env: NativeCabinetEnvironment, method: string, pathname: string) {
+  return method === "POST" && pathname === "/cabinet/checkout/rehearsal"
+    && env.CLEAN_PAY_V1_ISOLATED_RELEASE_CHECKOUT === "true"
+    && isolatedReleaseCabinetEnabled(env);
+}

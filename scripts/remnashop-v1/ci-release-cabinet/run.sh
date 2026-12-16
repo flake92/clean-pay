@@ -94,6 +94,29 @@ wait_ready() {
   return 1
 }
 capture ready wait_ready
+# This role is not used by the stock service or the normal CleanPay database.
+checkout_password="$(random_secret)"
+printf '::add-mask::%s\n' "$checkout_password"
+export CLEAN_PAY_CABINET_TEST_CONTAINER="$app"
+capture checkout-db docker exec "$pg" createdb -U "$DATABASE_USER" cleanpay_release_checkout
+capture checkout-journal bash -c '
+  docker exec -i "$1" psql -v ON_ERROR_STOP=1 -U "$2" -d cleanpay_release_checkout < "$3"
+' _ "$pg" "$DATABASE_USER" "$root/scripts/remnashop-v1/native-order-dispatch-rehearsal.sql"
+configure_checkout_role() {
+  printf "%s\n" \
+    "CREATE ROLE cleanpay_release_checkout_app LOGIN PASSWORD '$checkout_password';" \
+    "REVOKE ALL ON DATABASE cleanpay_release_checkout FROM PUBLIC;" \
+    "GRANT CONNECT ON DATABASE cleanpay_release_checkout TO cleanpay_release_checkout_app;" \
+    "REVOKE ALL ON ALL FUNCTIONS IN SCHEMA cleanpay_native_order_rehearsal FROM PUBLIC;" \
+    "GRANT USAGE ON SCHEMA cleanpay_native_order_rehearsal TO cleanpay_release_checkout_app;" \
+    "GRANT SELECT, INSERT ON cleanpay_native_order_rehearsal.dispatch TO cleanpay_release_checkout_app;" \
+    "GRANT UPDATE (state, order_id) ON cleanpay_native_order_rehearsal.dispatch TO cleanpay_release_checkout_app;" \
+    "GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA cleanpay_native_order_rehearsal TO cleanpay_release_checkout_app;" \
+    | docker exec -i "$pg" psql -v ON_ERROR_STOP=1 -U "$DATABASE_USER" -d cleanpay_release_checkout
+}
+capture checkout-role configure_checkout_role
+export CLEAN_PAY_V1_RELEASE_CHECKOUT_DB_URL="postgresql://cleanpay_release_checkout_app:$checkout_password@postgres:5432/cleanpay_release_checkout"
+
 # Network and certificates are per-run fixtures and never enter the evidence archive.
 capture network docker network create --internal "$network"
 capture link-postgres docker network connect --alias postgres "$network" "$pg"
@@ -143,6 +166,9 @@ Object.assign(vars, {
   PAYMENT_RECONCILIATION_ENABLED: "false",
   CLEAN_PAY_RUNTIME_ROLE: "application",
   CLEAN_PAY_V1_ISOLATED_RELEASE_CABINET: "true",
+  CLEAN_PAY_V1_ISOLATED_RELEASE_CHECKOUT: "true",
+  CLEAN_PAY_V1_RELEASE_CHECKOUT_DB_URL: process.env.CLEAN_PAY_V1_RELEASE_CHECKOUT_DB_URL,
+  CLEAN_PAY_V1_RELEASE_CHECKOUT_OFFER: "77063:30:50000",
   CLEAN_PAY_V1_API_ORIGIN: "https://remnashop-cabinet.test:8443",
   CLEAN_PAY_V1_REQUEST_CODE: "true",
   CLEAN_PAY_V1_NATIVE_SESSION: "true",

@@ -21,6 +21,8 @@ import {
   getEnv, loadNativeSession, nativeOrigin, nativeCabinetReadSessionEnabled, readNativeSessionHandle,
 } from "@/app/_composition/remnashop-v1-runtime";
 import { NativeConnectPreview } from "./native-connect-preview";
+import { NativeCheckoutFixturePanel } from "./native-checkout-fixture-panel";
+import { releaseCabinetCheckoutProps } from "@/app/_composition/release-cabinet-checkout";
 import { nativeReferralPreviewEnabled } from "./native-referral-preview-view";
 import { nativeNamePreviewEnabled } from "@/shared/edge/native-name-preview";
 import { nativeBasePricePreviewEnabled, nativeChangePricePreviewEnabled, nativeRenewalPricePreviewEnabled } from "./native-base-price-view";
@@ -118,7 +120,14 @@ async function CabinetProfile({ searchParams }: { searchParams: CabinetSearch })
     || process.env.CLEAN_PAY_V1_SUBSCRIPTION_CONNECT !== "true") notFound();
 
   if (!await hasPreviewSession()) notFound();
-  if (isolatedReleaseCabinetEnabled(process.env)) return <NativeConnectPreview />;
+  if (isolatedReleaseCabinetEnabled(process.env)) {
+    const incoming = await headers();
+    const request = new Request(new URL("/cabinet", getEnv().publicAppUrl), {
+      headers: { cookie: incoming.get("cookie") ?? "" },
+    });
+    const checkout = await releaseCabinetCheckoutProps(request);
+    return <><NativeConnectPreview />{checkout ? <NativeCheckoutFixturePanel {...checkout} /> : null}</>;
+  }
   return <NativeConnectPreview showLegacyArchive={process.env.NODE_ENV !== "production" && process.env.CLEAN_PAY_V1_ARCHIVE_STAGING === "true"}
     showDevices={process.env.NODE_ENV !== "production" && process.env.CLEAN_PAY_V1_SUBSCRIPTION_DEVICES === "true"}
     showPaymentPreview={process.env.CLEAN_PAY_V1_PAYMENT_HISTORY === "true"}

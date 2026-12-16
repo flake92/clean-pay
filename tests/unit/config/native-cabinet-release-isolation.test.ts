@@ -4,6 +4,7 @@ import {
   nativeCabinetPreviewEnabled,
   nativeEmailCodeEnabled,
   needsNativeCabinetServerGate,
+  needsReleaseCabinetCheckoutGate,
 } from "@/shared/edge/native-cabinet-preview";
 
 const fixture = {
@@ -40,5 +41,17 @@ describe("isolated release cabinet", () => {
     expect(needsNativeCabinetServerGate(fixture, "GET", "/cabinet", new URLSearchParams("native=connect"))).toBe(true);
     expect(needsNativeCabinetServerGate(fixture, "POST", "/cabinet", new URLSearchParams("native=connect"))).toBe(false);
     expect(needsNativeCabinetServerGate(fixture, "GET", "/cabinet", new URLSearchParams())).toBe(false);
+  });
+});
+
+describe("isolated release checkout dispatch to server gate", () => {
+  it("only allows the exact isolated POST and never opens ordinary cabinet paths", () => {
+    const path = "/cabinet/checkout/rehearsal";
+    const env = { ...fixture, CLEAN_PAY_V1_ISOLATED_RELEASE_CHECKOUT: "true" };
+    expect(needsReleaseCabinetCheckoutGate(env, "POST", path)).toBe(true);
+    expect(needsReleaseCabinetCheckoutGate(fixture, "POST", path)).toBe(false);
+    expect(needsReleaseCabinetCheckoutGate(env, "GET", path)).toBe(false);
+    expect(needsReleaseCabinetCheckoutGate(env, "POST", path + "/elsewhere")).toBe(false);
+    expect(needsReleaseCabinetCheckoutGate({ ...env, APP_URL: "https://pay.clean-pay.dev" }, "POST", path)).toBe(false);
   });
 });
