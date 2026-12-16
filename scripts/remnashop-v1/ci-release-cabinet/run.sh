@@ -23,6 +23,7 @@ export NO_PROXY=127.0.0.1,localhost
 unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
 pg="cp-fixture-pg-$GITHUB_RUN_ID"
 valkey="cp-fixture-vk-$GITHUB_RUN_ID"
+cabinetvalkey="cp-cabinet-vk-$GITHUB_RUN_ID"
 app="cp-release-cabinet-$GITHUB_RUN_ID"
 network="cp-isolated-cabinet-$GITHUB_RUN_ID"
 sensitive="$(mktemp -d "$RUNNER_TEMP/cabinet-env.XXXXXX")"
@@ -39,7 +40,7 @@ cleanup() {
   if ! docker info >/dev/null 2>> "$evidence/cleanup.stderr.log"; then
     rc=1
   else
-    for name in "$app" "$pg" "$valkey"; do
+    for name in "$app" "$pg" "$valkey" "$cabinetvalkey"; do
       if docker container inspect "$name" >/dev/null 2>&1; then
         docker rm -f "$name" >> "$evidence/cleanup.stdout.log" 2>> "$evidence/cleanup.stderr.log" || rc=1
         if docker container inspect "$name" >/dev/null 2>&1; then rc=1; fi
@@ -96,7 +97,20 @@ capture ready wait_ready
 # Network and certificates are per-run fixtures and never enter the evidence archive.
 capture network docker network create --internal "$network"
 capture link-postgres docker network connect --alias postgres "$network" "$pg"
-capture link-valkey docker network connect --alias redis "$network" "$valkey"
+# The stock service keeps authenticated Valkey; the bundled CleanPay service
+# is reachable only inside this runner's private bridge and has no published port.
+capture cabinet-valkey docker run --detach --name "$cabinetvalkey" \
+  --network "$network" --network-alias redis \
+  valkey/valkey:9-alpine valkey-server --save "" --appendonly no
+wait_cabinet_valkey() {
+  local attempt
+  for ((attempt=0;attempt<30;attempt++)); do
+    if docker exec "$cabinetvalkey" valkey-cli ping | grep -Fxq PONG; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+capture cabinet-valkey-ready wait_cabinet_valkey
 CLEANPAY_TLS_BIND="$(docker network inspect --format '{{(index .IPAM.Config 0).Gateway}}' "$network")"
 CLEANPAY_TLS_CERT="$sensitive/remnashop.pem"
 CLEANPAY_TLS_KEY="$sensitive/remnashop.key"
@@ -125,7 +139,7 @@ for (const name of Object.keys(vars)) {
   }
 }
 Object.assign(vars, {
-  REDIS_URL: `redis://:${process.env.REDIS_PASSWORD}@redis:6379/1`,
+  REDIS_URL: "redis://redis:6379/0",
   PAYMENT_RECONCILIATION_ENABLED: "false",
   CLEAN_PAY_RUNTIME_ROLE: "application",
   CLEAN_PAY_V1_ISOLATED_RELEASE_CABINET: "true",
@@ -164,10 +178,13 @@ ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}
 CLEANPAY_TEST_APP="http://$ip:4000"
 export CLEANPAY_TEST_APP
 export NO_PROXY="$NO_PROXY,$ip"
-capture app-ready curl --fail --silent --show-error --retry 30 --retry-connrefused \
-  --retry-all-errors --retry-delay 1 "$CLEANPAY_TEST_APP/api/health/liveness"
+if ! capture app-ready curl --fail --silent --show-error --retry 15 --retry-connrefused \
+  --retry-all-errors --retry-delay 1 --max-time 2 "$CLEANPAY_TEST_APP/api/health/liveness"; then
+  docker inspect --format 'running={{.State.Running}} exit={{.State.ExitCode}}' "$app"
+  exit 1
+fi
 {
-  docker inspect --format '{{.Image}}' "$app"
+  docker inspect --format '{{.Image}}' "$app" "$cabinetvalkey"
   sha256sum "$root/Dockerfile" "$root/scripts/remnashop-v1/ci-release-cabinet/run.sh"
 } >> "$evidence/inputs.txt"
 
