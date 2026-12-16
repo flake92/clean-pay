@@ -10,21 +10,36 @@ CLEANPAY_TEST_NODE="$(command -v node)"
 export CLEANPAY_TEST_BRIDGE="$root/.ci-change-fixture.mjs"
 export DATABASE_USER=cleanpay_ci DATABASE_NAME=postgres DATABASE_HOST=127.0.0.1 REDIS_HOST=127.0.0.1 REDIS_NAME=0
 random_secret() { "$CLEANPAY_TEST_NODE" -e 'console.log(require("node:crypto").randomBytes(32).toString("hex"))'; }
-export DATABASE_PASSWORD="$(random_secret)" REDIS_PASSWORD="$(random_secret)" CLEANPAY_FIXTURE_ROLE_PASSWORD="$(random_secret)"
+DATABASE_PASSWORD="$(random_secret)"
+REDIS_PASSWORD="$(random_secret)"
+CLEANPAY_FIXTURE_ROLE_PASSWORD="$(random_secret)"
+export DATABASE_PASSWORD REDIS_PASSWORD CLEANPAY_FIXTURE_ROLE_PASSWORD
 export APP_DOMAIN=synthetic-cleanpay.test APP_SECURE_COOKIES=false
 export APP_CRYPT_KEY
 APP_CRYPT_KEY="$("$target/.venv/bin/python" -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
-export APP_JWT_SECRET="$(random_secret)" APP_MEDIA_DIR="$RUNNER_TEMP/synthetic-media"
+APP_JWT_SECRET="$(random_secret)"
+export APP_JWT_SECRET APP_MEDIA_DIR="$RUNNER_TEMP/synthetic-media"
 export BOT_API_URL=http://127.0.0.1:56029 REMNAWAVE_HOST=http://127.0.0.1:56029 REMNAWAVE_TOKEN=fixture-transport-only
 export PYTHONPATH="$target" NODE_ENV=test
-export NO_PROXY=127.0.0.1,localhost HTTP_PROXY= HTTPS_PROXY= ALL_PROXY= http_proxy= https_proxy= all_proxy=
+export NO_PROXY=127.0.0.1,localhost
+unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
 pg="cp-fixture-pg-$GITHUB_RUN_ID"
 valkey="cp-fixture-vk-$GITHUB_RUN_ID"
 cleanup() {
   local rc=$?
   trap - EXIT
-  if ! docker rm -f "$pg" "$valkey" > "$evidence/cleanup.stdout.log" 2> "$evidence/cleanup.stderr.log"; then
-    if docker inspect "$pg" "$valkey" >/dev/null 2>&1; then rc=1; fi
+  local name
+  : > "$evidence/cleanup.stdout.log"
+  : > "$evidence/cleanup.stderr.log"
+  if ! docker info >/dev/null 2>> "$evidence/cleanup.stderr.log"; then
+    rc=1
+  else
+    for name in "$pg" "$valkey"; do
+      if docker container inspect "$name" >/dev/null 2>&1; then
+        docker rm -f "$name" >> "$evidence/cleanup.stdout.log" 2>> "$evidence/cleanup.stderr.log" || rc=1
+        if docker container inspect "$name" >/dev/null 2>&1; then rc=1; fi
+      fi
+    done
   fi
   printf '%s\n' "$rc" > "$evidence/result.exit"
   exit "$rc"
@@ -55,9 +70,21 @@ capture postgres-start docker run --detach --name "$pg" --publish 127.0.0.1::543
 capture valkey-start docker run --detach --name "$valkey" --publish 127.0.0.1::6379 \
   valkey/valkey:9-alpine valkey-server --requirepass "$REDIS_PASSWORD" --save "" --appendonly no
 docker inspect --format '{{.Image}}' "$pg" "$valkey" >> "$evidence/inputs.txt"
-export DATABASE_PORT="$(docker port "$pg" 5432/tcp | cut -d: -f2)"
-export REDIS_PORT="$(docker port "$valkey" 6379/tcp | cut -d: -f2)"
-capture ready timeout 60s bash -c 'until docker exec "$0" pg_isready -U "$DATABASE_USER" -d "$DATABASE_NAME" -h 127.0.0.1 && docker exec -e VALKEYCLI_AUTH="$REDIS_PASSWORD" "$1" valkey-cli ping | grep -Fxq PONG; do sleep 1; done' "$pg" "$valkey"
+DATABASE_PORT="$(docker port "$pg" 5432/tcp | cut -d: -f2)"
+REDIS_PORT="$(docker port "$valkey" 6379/tcp | cut -d: -f2)"
+export DATABASE_PORT REDIS_PORT
+wait_ready() {
+  local attempt
+  for ((attempt=0; attempt<60; attempt++)); do
+    if docker exec "$pg" pg_isready -U "$DATABASE_USER" -d "$DATABASE_NAME" -h 127.0.0.1 \
+      && docker exec -e VALKEYCLI_AUTH="$REDIS_PASSWORD" "$valkey" valkey-cli ping | grep -Fxq PONG; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+capture ready wait_ready
 cd "$target"
 capture upgrade "$target/.venv/bin/python" -m alembic -c alembic.ini upgrade head
 capture db-revision docker exec -e PGPASSWORD="$DATABASE_PASSWORD" "$pg" psql -h 127.0.0.1 -U "$DATABASE_USER" -d "$DATABASE_NAME" -At -c 'SELECT version_num FROM alembic_version'
