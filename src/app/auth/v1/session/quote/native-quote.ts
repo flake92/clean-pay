@@ -8,7 +8,6 @@ import {
   loadNativeSession,
   nativeOrigin,
   nativeCabinetReadSessionEnabled,
-  nativeSessionEnabled,
   readBoundedResponseText,
   readNativeSessionHandle,
   ServiceError,
@@ -55,8 +54,7 @@ export async function nativeQuote(request: Request, mode: "base" | "renewal" | "
   const changing = mode === "change";
   const enabled = changing ? process.env.CLEAN_PAY_V1_CHANGE_QUOTE
     : renewing ? process.env.CLEAN_PAY_V1_RENEWAL_QUOTE : process.env.CLEAN_PAY_V1_BASE_QUOTE;
-  const sessionEnabled = changing ? nativeSessionEnabled() : nativeCabinetReadSessionEnabled();
-  if (!sessionEnabled || enabled !== "true") return reply(404);
+  if (!nativeCabinetReadSessionEnabled() || enabled !== "true") return reply(404);
   if (!validateRequestSource({ headers: request.headers, trustedAppUrl: getEnv().publicAppUrl }).ok) return reply(403);
   const handle = readNativeSessionHandle(request);
   if (!handle) return reply(401);

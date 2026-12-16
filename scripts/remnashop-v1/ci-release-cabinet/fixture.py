@@ -26,7 +26,7 @@ from tests.fakes.remnawave import _user_payload
 from tests.modules.cabinet_auth.conftest import _EmailDispatchProvider
 from app.core.enums import Currency, PurchaseType, SubscriptionStatus, TransactionStatus
 from app.core.exceptions import ConflictError
-from app.modules.subscriptions.dto import PlanSnapshot, PurchaseSubscriptionDto
+from app.modules.subscriptions.dto import PlanSnapshot, PlanSquadsDto, PurchaseSubscriptionDto, UpdatePlanDto
 from app.modules.transactions.dto import CheckTransactionPaymentDto, MarkOrderFulfilledDto, RefundTransactionDto
 from app.modules.transactions.gateways.base import ProviderPayment
 from app.modules.transactions.repository import TransactionRepository
@@ -34,7 +34,7 @@ from app.modules.transactions.usecases import MarkOrderFulfilledUseCase, RefundT
 from tests.fakes.dispatch import RecordingDispatch
 from tests.fakes.events import RecordingEventPublisher
 from tests.fakes.recurring import make_recurring_lifecycle
-from tests.modules.subscriptions.test_rollback_purchase import purchase, service
+from tests.modules.subscriptions.test_rollback_purchase import _plan, purchase, service
 from tests.modules.transactions.test_check_payment import _StubGateway, _use_case
 from tests.modules.transactions.test_refund import _FakeFactory, _FakeYooKassaGateway
 
@@ -152,6 +152,7 @@ async def test_cleanpay_release_image_owned_read(
     user_repository: UserRepository,
     subscription_repository: SubscriptionRepository,
     fixed_checkout_offer,
+    plan_repository,
     gateway_repository,
     monkeypatch,
     session,
@@ -168,6 +169,13 @@ async def test_cleanpay_release_image_owned_read(
     assert client is not None
     address = "cabinet-owner@example.com"
     await _enable_yookassa(gateway_repository)
+    async with uow:
+        alternative = await _plan(plan_repository, "cabinet-change-target")
+        await plan_repository.update_squads(
+            alternative.id, PlanSquadsDto(internal_squads=[uuid4()], external_squad=None)
+        )
+        alternative = await plan_repository.update(UpdatePlanDto(plan_id=alternative.id, is_active=True))
+        assert alternative.id != fixed_checkout_offer.id
     _YOOKASSA_REQUESTS.clear()
     actual_transport = httpx.AsyncHTTPTransport.handle_async_request
     local_cleanpay_origin = httpx.URL(os.environ["CLEANPAY_TEST_APP"])
@@ -189,7 +197,7 @@ async def test_cleanpay_release_image_owned_read(
     async with uow:
         mine = await create_subscription(
             subscription_repository, user_repository, telegram_id=77061, remnawave_user_id=77061,
-            plan_id=fixed_checkout_offer.id, public_code=fixed_checkout_offer.public_code,
+            plan_id=fixed_checkout_offer.id, public_code=fixed_checkout_offer.public_code, price_paid=Decimal("100.00"),
         )
         other = await create_subscription(
             subscription_repository, user_repository, telegram_id=77062, remnawave_user_id=77062
@@ -319,6 +327,25 @@ async def test_cleanpay_release_image_owned_read(
             assert not _YOOKASSA_REQUESTS
             print("PASS release image: owned renewal availability and 500 RUB quote, foreign denied, no payment or extension")
 
+            change_quote = "/auth/v1/session/subscriptions/change-quote"
+            change_selection = {**base_selection, "plan_id": alternative.id, "change_subscription_id": mine.id}
+            changed_price = await cleanpay.post(change_quote, headers=headers, json=change_selection)
+            assert changed_price.status_code == 200 and changed_price.headers["cache-control"] == "no-store"
+            assert changed_price.json()["currency"] == "RUB"
+            assert Decimal(changed_price.json()["base_price"]) == Decimal("300.00")
+            assert Decimal(changed_price.json()["final_price"]) == Decimal("300.00")
+            assert Decimal(changed_price.json()["change_credit"]) == Decimal("0")
+            assert changed_price.json()["change_credit_days"] > 0
+            same_plan = {**change_selection, "plan_id": fixed_checkout_offer.id}
+            assert (await cleanpay.post(change_quote, headers=headers, json=same_plan)).status_code == 404
+            foreign_change = {**change_selection, "change_subscription_id": other.id}
+            assert (await cleanpay.post(change_quote, headers=headers, json=foreign_change)).status_code == 404
+            after_change_quote = await subscription_repository.get_by_id(mine.id)
+            assert after_change_quote.expire_at == mine.expire_at
+            assert after_change_quote.plan_snapshot.plan_id == fixed_checkout_offer.id
+            assert not _YOOKASSA_REQUESTS
+            print("PASS release image: change quote 300 RUB and positive carry-over days, same/foreign denied, no payment or change")
+
             assert "Оформить тестовый заказ" in cabinet.text
             path = "/cabinet/checkout/rehearsal"
             request_body = {
@@ -367,6 +394,8 @@ async def test_cleanpay_release_image_owned_read(
             assert (await cleanpay.post(renewal_catalog, headers=headers, json={"subscription_id": mine.id})).status_code == 401
             assert (await cleanpay.post(renewal_quote, headers=headers, json=renewal_selection)).status_code == 401
             print("PASS release image: revoked session denied for renewal catalog and quote")
+            assert (await cleanpay.post(change_quote, headers=headers, json=change_selection)).status_code == 401
+            print("PASS release image: revoked session denied for change quote")
             assert (await cleanpay.post(devices_path + str(mine.id), headers=headers)).status_code == 401
             assert [entry["hwid"] for entry in remnawave_hwid_store[mine.remnawave_user_id]] == [raw_hwid]
             print("PASS release image: one owned device, raw HWID hidden, peer and revoked session denied")
