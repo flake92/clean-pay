@@ -153,3 +153,53 @@ describe("test-only native checkout HTTP composition", () => {
     expect(d.journal.markUnknown).toHaveBeenCalledOnce();
   });
 });
+
+describe("server-selected synthetic RUB YooKassa renewal", () => {
+  function rubFixture(target = 4, quoteCurrency = "RUB") {
+    const d = fixture();
+    const stock = d.send.getMockImplementation()!;
+    d.send.mockImplementation(async (path, token, init) => {
+      switch (path) {
+        case "/api/v1/plans/catalog?renew_subscription_id=4":
+          return Response.json({ items: [{ id: 8, durations: [{ days: 30, prices: [{ currency: "RUB" }] }] }] });
+        case "/api/v1/checkout/methods":
+          return Response.json({ items: [{ gateway_type: "YOOKASSA", currency: "RUB", recurring_required: false }] });
+        case "/api/v1/checkout/quote":
+          return Response.json({ currency: quoteCurrency, final_price: "12.50" });
+        case "/api/v1/transactions/me/87":
+          return Response.json({ id: 87, plan_id: 8, duration_days: 30, currency: "RUB",
+            gateway_type: "YOOKASSA", purchase_type: "RENEW", status: "PENDING", target_subscription_id: target, final_price: "12.50" });
+        default: return stock(path, token, init);
+      }
+    });
+    return { ...d, profile: { currency: "RUB", gateway: "YOOKASSA" } as const };
+  }
+
+  it("binds a direct RUB receipt to the authenticated existing subscription", async () => {
+    const d = rubFixture();
+    const r = await nativeRenewalHttpRehearsal(request(), d);
+    expect(r.status).toBe(201);
+    expect(await r.json()).toEqual({ outcome: "order_confirmed", order_id: 87 });
+    expect(d.send.mock.calls[4][2]).toMatchObject({
+      method: "POST",
+      body: JSON.stringify({ plan_id: 8, duration_days: 30, currency: "RUB", gateway_type: "YOOKASSA",
+        purchase_type: "RENEW", target_subscription_id: 4, expected_price: "12.50" }),
+    });
+    expect(d.journal.confirmDirectReceipt).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: 17, subscriptionId: 4, currency: "RUB", amountMinor: 1250 }),
+      claimId, 87,
+    );
+  });
+
+  it("never claims on a wrong currency quote and marks the wrong renewal target uncertain", async () => {
+    const wrongQuote = rubFixture(4, "USD");
+    expect((await nativeRenewalHttpRehearsal(request(), wrongQuote)).status).toBe(502);
+    expect(wrongQuote.journal.claim).not.toHaveBeenCalled();
+    const wrongTarget = rubFixture(99);
+    const r = await nativeRenewalHttpRehearsal(request(), wrongTarget);
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ outcome: "do_not_resend" });
+    expect(wrongTarget.journal.markUnknown).toHaveBeenCalledOnce();
+    expect(wrongTarget.journal.confirmDirectReceipt).not.toHaveBeenCalled();
+  });
+});

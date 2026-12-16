@@ -11,7 +11,7 @@ CREATE TABLE cleanpay_native_renewal_rehearsal.dispatch (
   plan_id integer NOT NULL CHECK (plan_id > 0),
   duration_days integer NOT NULL CHECK (duration_days > 0),
   amount_minor bigint NOT NULL CHECK (amount_minor BETWEEN 1 AND 9007199254740991),
-  currency text NOT NULL CHECK (currency = 'USD'),
+  currency text NOT NULL CHECK (currency IN ('USD', 'RUB')),
   state text NOT NULL DEFAULT 'DISPATCHING' CHECK (state IN ('DISPATCHING', 'OUTCOME_UNKNOWN', 'ORDER_CONFIRMED')),
   order_id bigint CHECK (order_id BETWEEN 1 AND 9007199254740991),
   UNIQUE (connector, order_id),
