@@ -1,0 +1,19 @@
+--- grant_addon.original.py
++++ grant_addon.guarded.py
+@@ -14,6 +14,7 @@
+ from app.modules.subscriptions.dto import GrantAddOnDto, SubscriptionDto
+ from app.modules.subscriptions.events import SubscriptionAddOnGrantedEvent
+ from app.modules.subscriptions.repository import SubscriptionRepository
++from app.modules.subscriptions.term_gate import refuse_active_hold
+ from app.modules.users import UserRepository
+ 
+ 
+@@ -48,6 +49,8 @@
+                     f"and its panel user are gone"
+                 )
+                 return await self._subscription_repository.get_by_id(data.subscription_id)
++
++            await refuse_active_hold(self._uow, target.remnawave_user_id)
+ 
+             # a redelivered task: the grant and its event are in already
+             repeat = data.idempotency_key is not None and (
