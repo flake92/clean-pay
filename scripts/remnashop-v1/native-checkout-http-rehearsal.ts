@@ -1,10 +1,12 @@
 import { z } from "zod";
 import { readBoundedJsonFromUnknown } from "../../src/backend/integrations/http/upstream-http";
-import { dispatchNativeOrder, type NativeOrderIntent, type NativeOrderJournal } from "./native-checkout-rehearsal";
+import { dispatchNativeOrder, isNativeOrderProfile, nativeTwoDecimalMinor, type NativeOrderIntent, type NativeOrderJournal, type NativeOrderProfile } from "./native-checkout-rehearsal";
 
 // Test composition only. No framework route imports this module.
 type Session = { userId: number; accessToken: string };
 type Dependencies = {
+  // Server-selected test profile. The request cannot change currency or provider.
+  profile?: NativeOrderProfile;
   authorize(request: Request): Promise<Session | null>;
   isCurrent(request: Request, session: Session): Promise<boolean>;
   validateSource(request: Request): boolean;
@@ -30,17 +32,10 @@ const methodsSchema = z.object({ items: z.array(z.object({
   gateway_type: z.string(), currency: z.string(), recurring_required: z.boolean(),
 })) });
 const quoteSchema = z.object({
-  currency: z.literal("USD"),
+  currency: z.enum(["USD", "RUB"]),
   final_price: z.string().regex(/^\d{1,14}(?:\.\d{1,12})?$/u),
 });
 const response = (status: number, body: object) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
-
-function exactCents(value: string) {
-  const [whole, fraction = ""] = value.split(".");
-  if (/[^0]/u.test(fraction.slice(2))) return null;
-  const cents = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0").slice(0, 2));
-  return cents > 0n && cents <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(cents) : null;
-}
 
 export async function nativeCheckoutHttpRehearsal(request: Request, deps: Dependencies) {
   if (process.env.NODE_ENV !== "test") return response(404, { outcome: "disabled" });
@@ -57,13 +52,16 @@ export async function nativeCheckoutHttpRehearsal(request: Request, deps: Depend
     return response(400, { outcome: "invalid_input" });
   }
 
+  const configured = deps.profile ?? { currency: "USD", gateway: "HELEKET" };
+  const profile = { currency: configured.currency, gateway: configured.gateway };
+  if (!isNativeOrderProfile(profile)) return response(503, { outcome: "unavailable" });
   try {
     const session = await deps.authorize(request);
     if (!session) return response(401, { outcome: "not_authenticated" });
     const stillCurrent = () => deps.isCurrent(request, session);
     const intent: NativeOrderIntent = {
       accountId: session.userId, planId: input.plan_id, durationDays: input.duration_days,
-      operationId: input.operation_id, amountMinor: input.approved_price_minor, currency: "USD", gateway: "HELEKET",
+      operationId: input.operation_id, amountMinor: input.approved_price_minor, ...profile,
     };
     // Replay uses the original owned terms, never a new, potentially changed quote.
     let prior;
@@ -93,16 +91,16 @@ export async function nativeCheckoutHttpRehearsal(request: Request, deps: Depend
     };
     const catalog = catalogSchema.parse(await call("/api/v1/plans/catalog", 200));
     const offered = catalog.items.find(plan => plan.id === input.plan_id)?.durations.some(duration =>
-      duration.days === input.duration_days && duration.prices.some(price => price.currency === "USD"));
+      duration.days === input.duration_days && duration.prices.some(price => price.currency === profile.currency));
     if (!offered) return response(404, { outcome: "selection_unavailable" });
     const methods = methodsSchema.parse(await call("/api/v1/checkout/methods", 200));
-    if (!methods.items.some(method => method.gateway_type === "HELEKET" && method.currency === "USD" && !method.recurring_required)) {
+    if (!methods.items.some(method => method.gateway_type === profile.gateway && method.currency === profile.currency && !method.recurring_required)) {
       return response(404, { outcome: "method_unavailable" });
     }
-    const selection = { plan_id: input.plan_id, duration_days: input.duration_days, currency: "USD", gateway_type: "HELEKET" };
+    const selection = { plan_id: input.plan_id, duration_days: input.duration_days, currency: profile.currency, gateway_type: profile.gateway };
     const quote = quoteSchema.parse(await call("/api/v1/checkout/quote", 200, selection));
-    const price = exactCents(quote.final_price);
-    if (price === null) return response(502, { outcome: "invalid_quote" });
+    const price = nativeTwoDecimalMinor(quote.final_price);
+    if (quote.currency !== profile.currency || price === null || price <= 0) return response(502, { outcome: "invalid_quote" });
     if (price !== input.approved_price_minor) return response(409, { outcome: "price_changed" });
     if (!await stillCurrent()) return response(401, { outcome: "not_authenticated" });
 

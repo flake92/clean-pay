@@ -129,3 +129,57 @@ describe("test-only native checkout HTTP composition", () => {
     expect(d.journal.markUnknown).toHaveBeenCalledOnce();
   });
 });
+
+
+describe("server-selected synthetic RUB YooKassa profile", () => {
+  function rubFixture(quoteCurrency = "RUB", orderCurrency = "RUB") {
+    const d = fixture();
+    d.send.mockImplementation(async (path) => {
+      switch (path) {
+        case "/api/v1/plans/catalog": return Response.json({ items: [{ id: 8, durations: [{ days: 30, prices: [{ currency: "RUB" }] }] }] });
+        case "/api/v1/checkout/methods": return Response.json({ items: [{ gateway_type: "YOOKASSA", currency: "RUB", recurring_required: false }] });
+        case "/api/v1/checkout/quote": return Response.json({ currency: quoteCurrency, final_price: "12.50" });
+        case "/api/v1/checkout": return Response.json({ order_id: 87 }, { status: 201 });
+        case "/api/v1/transactions/me/87": return Response.json({ id: 87, plan_id: 8, duration_days: 30, currency: orderCurrency, gateway_type: "YOOKASSA", purchase_type: "NEW", status: "PENDING", target_subscription_id: null, final_price: "12.50" });
+        default: throw new Error("Unexpected path");
+      }
+    });
+    return { ...d, profile: { currency: "RUB", gateway: "YOOKASSA" } as const };
+  }
+
+  it("uses the trusted RUB profile for quote, checkout, and receipt binding", async () => {
+    const d = rubFixture();
+    expect((await nativeCheckoutHttpRehearsal(request({ ...input, currency: "USD" }), d)).status).toBe(400);
+    expect(d.send).not.toHaveBeenCalled();
+    const res = await nativeCheckoutHttpRehearsal(request(), {
+      ...d, profile: { ...d.profile, ...Object.fromEntries([["accountId", 99]]) },
+    });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ outcome: "order_confirmed", order_id: 87 });
+    const checkout = d.send.mock.calls.filter(([path]) => path === "/api/v1/checkout");
+    expect(checkout).toHaveLength(1);
+    expect(checkout[0][2]).toMatchObject({
+      method: "POST",
+      body: JSON.stringify({ plan_id: 8, duration_days: 30, currency: "RUB", gateway_type: "YOOKASSA", purchase_type: "NEW", expected_price: "12.50" }),
+    });
+    expect(d.journal.confirmDirectReceipt).toHaveBeenCalledWith(
+      expect.objectContaining({ currency: "RUB", gateway: "YOOKASSA", accountId: 17 }), claimId, 87,
+    );
+  });
+
+  it("does not claim or dispatch when the quote currency differs", async () => {
+    const d = rubFixture("USD");
+    expect((await nativeCheckoutHttpRehearsal(request(), d)).status).toBe(502);
+    expect(d.journal.claim).not.toHaveBeenCalled();
+    expect(d.send.mock.calls.map(([path]) => path)).not.toContain("/api/v1/checkout");
+  });
+
+  it("holds the claim without confirming when the receipt currency differs", async () => {
+    const d = rubFixture("RUB", "USD");
+    const res = await nativeCheckoutHttpRehearsal(request(), d);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ outcome: "do_not_resend" });
+    expect(d.journal.markUnknown).toHaveBeenCalledTimes(1);
+    expect(d.journal.confirmDirectReceipt).not.toHaveBeenCalled();
+  });
+});
