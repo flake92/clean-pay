@@ -1,5 +1,5 @@
 const stagingAppOrigin = "https://pay.ci.clean-pay.dev";
-const stagingUpstreamOrigin = "https://remnashop-cabinet.test";
+const stagingUpstreamOrigin = "https://remnashop-cabinet.test:8443";
 type NativeCabinetEnvironment = Readonly<Record<string, string | undefined>>;
 
 function isExactOrigin(value: string | undefined, expected: string) {

@@ -11,7 +11,7 @@ const fixture = {
   CLEAN_PAY_V1_ISOLATED_RELEASE_CABINET: "true",
   APP_URL: "https://pay.ci.clean-pay.dev",
   NEXT_PUBLIC_APP_URL: "https://pay.ci.clean-pay.dev",
-  CLEAN_PAY_V1_API_ORIGIN: "https://remnashop-cabinet.test",
+  CLEAN_PAY_V1_API_ORIGIN: "https://remnashop-cabinet.test:8443",
   CLEAN_PAY_V1_CABINET_CONNECT_PREVIEW: "true",
   CLEAN_PAY_V1_REQUEST_CODE: "true",
 };
