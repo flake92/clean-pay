@@ -7,7 +7,7 @@ import {
   readBoundedResponseText,
   loadNativeSession,
   nativeOrigin,
-  nativeSessionEnabled,
+  nativeCabinetReadSessionEnabled,
   readNativeSessionHandle,
   validateRequestSource,
 } from "@/app/_composition/remnashop-v1-runtime";
@@ -40,7 +40,7 @@ const reply = (status: number) => new NextResponse(null, { status, headers: secu
 // New path only: deliberately no legacy "current" selection, device write,
 // connect URL, signature, plan entitlement decision, or implicit refresh.
 export async function POST(request: Request) {
-  if (!nativeSessionEnabled() || process.env.CLEAN_PAY_V1_SUBSCRIPTION_LIST !== "true") return reply(404);
+  if (!nativeCabinetReadSessionEnabled() || process.env.CLEAN_PAY_V1_SUBSCRIPTION_LIST !== "true") return reply(404);
   if (!validateRequestSource({ headers: request.headers, trustedAppUrl: getEnv().publicAppUrl }).ok) return reply(403);
   const handle = readNativeSessionHandle(request);
   if (!handle) return reply(401);

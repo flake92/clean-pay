@@ -12,7 +12,7 @@ import {
   nativeSessionCookie,
   nativeRefreshEnabled,
   nativeSessionCookieOptions,
-  nativeSessionEnabled,
+  nativeCabinetReadSessionEnabled,
   readNativeSessionHandle,
   refreshNativeSession,
   validateRequestSource,
@@ -31,7 +31,7 @@ function authorizedOrigin(request: Request) {
 }
 
 export async function POST(request: Request) {
-  if (!nativeSessionEnabled()) return status(404);
+  if (!nativeCabinetReadSessionEnabled()) return status(404);
   if (!authorizedOrigin(request)) return status(403);
   const handle = readNativeSessionHandle(request);
   if (!handle) return status(401, true);
@@ -72,7 +72,7 @@ export async function PATCH(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  if (!nativeSessionEnabled()) return status(404);
+  if (!nativeCabinetReadSessionEnabled()) return status(404);
   if (!authorizedOrigin(request)) return status(403);
   const handle = readNativeSessionHandle(request);
   if (!handle) return status(204, true);

@@ -25,6 +25,7 @@ export {
   nativeSessionCookie,
   nativeSessionCookieOptions,
   nativeSessionEnabled,
+  nativeCabinetReadSessionEnabled,
   readNativeCabinetCookies,
   loadNativeSession,
   nativeOrigin,

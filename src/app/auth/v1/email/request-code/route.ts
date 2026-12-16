@@ -1,4 +1,5 @@
 import { readNativeReferralAttribution } from "../native-referral-attribution";
+import { nativeEmailCodeEnabled } from "@/shared/edge/native-cabinet-preview";
 import { createHash, randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -29,7 +30,7 @@ function reply(status: number) {
 }
 
 export async function POST(request: Request) {
-  if (process.env.NODE_ENV === "production" || process.env.CLEAN_PAY_V1_REQUEST_CODE !== "true") return reply(404);
+  if (!nativeEmailCodeEnabled(process.env)) return reply(404);
   if (!validateRequestSource({ headers: request.headers, trustedAppUrl: getEnv().publicAppUrl }).ok) return reply(403);
   if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") return reply(415);
 

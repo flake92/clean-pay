@@ -18,13 +18,13 @@ import {
 import { notFound, redirect } from "next/navigation";
 import { headers } from "next/headers";
 import {
-  getEnv, loadNativeSession, nativeOrigin, nativeSessionEnabled, readNativeSessionHandle,
+  getEnv, loadNativeSession, nativeOrigin, nativeCabinetReadSessionEnabled, readNativeSessionHandle,
 } from "@/app/_composition/remnashop-v1-runtime";
 import { NativeConnectPreview } from "./native-connect-preview";
 import { nativeReferralPreviewEnabled } from "./native-referral-preview-view";
 import { nativeNamePreviewEnabled } from "@/shared/edge/native-name-preview";
 import { nativeBasePricePreviewEnabled, nativeChangePricePreviewEnabled, nativeRenewalPricePreviewEnabled } from "./native-base-price-view";
-import { nativeCabinetPreviewEnabled } from "@/shared/edge/native-cabinet-preview";
+import { isolatedReleaseCabinetEnabled, nativeCabinetPreviewEnabled } from "@/shared/edge/native-cabinet-preview";
 import { connection } from "next/server";
 
 const requireRequestCabinetEntrySession = cache(() => requireCabinetEntrySession("/cabinet"));
@@ -114,10 +114,11 @@ async function CabinetProfile({ searchParams }: { searchParams: CabinetSearch })
   if (Array.isArray(native) && native.includes("connect")) notFound();
   if (native !== "connect") return <LegacyCabinetPage />;
   // Explicit native mode does not ever fall through to a different legacy account.
-  if (!nativeSessionEnabled() || process.env.CLEAN_PAY_V1_SUBSCRIPTION_LIST !== "true"
+  if (!nativeCabinetReadSessionEnabled() || process.env.CLEAN_PAY_V1_SUBSCRIPTION_LIST !== "true"
     || process.env.CLEAN_PAY_V1_SUBSCRIPTION_CONNECT !== "true") notFound();
 
   if (!await hasPreviewSession()) notFound();
+  if (isolatedReleaseCabinetEnabled(process.env)) return <NativeConnectPreview />;
   return <NativeConnectPreview showLegacyArchive={process.env.NODE_ENV !== "production" && process.env.CLEAN_PAY_V1_ARCHIVE_STAGING === "true"}
     showDevices={process.env.NODE_ENV !== "production" && process.env.CLEAN_PAY_V1_SUBSCRIPTION_DEVICES === "true"}
     showPaymentPreview={process.env.CLEAN_PAY_V1_PAYMENT_HISTORY === "true"}

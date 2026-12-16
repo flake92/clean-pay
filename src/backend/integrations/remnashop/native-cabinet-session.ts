@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { isolatedReleaseCabinetEnabled, nativeEmailCodeEnabled } from "@/shared/edge/native-cabinet-preview";
 import { z } from "zod";
 import { redisCommand } from "@/backend/cache/redis";
 import { getEnv } from "@/backend/config/env";
@@ -25,6 +26,14 @@ export function nativeSessionEnabled() {
   return process.env.NODE_ENV !== "production"
     && process.env.CLEAN_PAY_V1_REQUEST_CODE === "true"
     && process.env.CLEAN_PAY_V1_NATIVE_SESSION === "true";
+}
+
+// The rest of the legacy preview still uses nativeSessionEnabled and stays closed.
+export function nativeCabinetReadSessionEnabled() {
+  return nativeSessionEnabled()
+    || (isolatedReleaseCabinetEnabled(process.env)
+      && nativeEmailCodeEnabled(process.env)
+      && process.env.CLEAN_PAY_V1_NATIVE_SESSION === "true");
 }
 
 export function nativeRefreshEnabled() {

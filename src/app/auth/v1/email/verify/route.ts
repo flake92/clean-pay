@@ -1,3 +1,4 @@
+import { nativeEmailCodeEnabled } from "@/shared/edge/native-cabinet-preview";
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -15,7 +16,7 @@ import {
   createNativeSession,
   nativeSessionCookie,
   nativeSessionCookieOptions,
-  nativeSessionEnabled,
+  nativeCabinetReadSessionEnabled,
   readNativeCabinetCookies,
 } from "@/app/_composition/remnashop-v1-runtime";
 
@@ -39,7 +40,7 @@ function readAttemptCookie(request: Request) {
 }
 
 export async function POST(request: Request) {
-  if (process.env.NODE_ENV === "production" || process.env.CLEAN_PAY_V1_REQUEST_CODE !== "true") return reply(404);
+  if (!nativeEmailCodeEnabled(process.env)) return reply(404);
   if (!validateRequestSource({ headers: request.headers, trustedAppUrl: getEnv().publicAppUrl }).ok) return reply(403);
   if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") return reply(415);
   const proof = readAttemptCookie(request);
@@ -89,7 +90,7 @@ export async function POST(request: Request) {
       if (response.status === 200) {
         const me = profile.parse(JSON.parse(await readBoundedResponseText(response, { maxBytes: 32768 })));
         sameMailbox = canonicalV1Email(me.email) === attempt.canonical;
-        if (sameMailbox && nativeSessionEnabled()) {
+        if (sameMailbox && nativeCabinetReadSessionEnabled()) {
           const saved = await createNativeSession(origin, {
             accessToken: session.access_token, refresh: cookies.refresh, csrf: cookies.csrf,
             userId: me.id, canonicalEmail: attempt.canonical,

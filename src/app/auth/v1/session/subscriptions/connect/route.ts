@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
   cancelUpstreamResponseBody, credentialedFetch, getEnv, isValidSubscriptionUrl, loadNativeSession,
-  nativeOrigin, nativeSessionEnabled, readBoundedResponseText, readNativeSessionHandle,
+  nativeOrigin, nativeCabinetReadSessionEnabled, readBoundedResponseText, readNativeSessionHandle,
   validateRequestSource,
 } from "@/app/_composition/remnashop-v1-runtime";
 
@@ -23,7 +23,7 @@ const ownedList = z.object({
   && new Set(value.items.map(s => s.id)).size === value.items.length);
 
 export async function POST(request: Request) {
-  if (!nativeSessionEnabled() || process.env.CLEAN_PAY_V1_SUBSCRIPTION_CONNECT !== "true") return reply(404);
+  if (!nativeCabinetReadSessionEnabled() || process.env.CLEAN_PAY_V1_SUBSCRIPTION_CONNECT !== "true") return reply(404);
   if (!validateRequestSource({ headers: request.headers, trustedAppUrl: getEnv().publicAppUrl }).ok) return reply(403);
   const handle = readNativeSessionHandle(request);
   if (!handle) return reply(401);
