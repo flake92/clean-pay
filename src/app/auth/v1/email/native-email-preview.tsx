@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Button, InputText } from "@/frontend/components/sakai/form-foundation";
+import { TurnstileWidget, type TurnstileHandle } from "@/frontend/components/turnstile-widget";
+import { prepareNativeEmailCodeRequest } from "./native-email-availability";
 
 const requestPath = "/auth/v1/email/request-code";
 const verifyPath = "/auth/v1/email/verify";
@@ -11,20 +13,27 @@ const requestError = "Не удалось запросить код. Попро�
 const rateError = "Слишком много попыток. Попробуйте позже.";
 const verifyError = "Не удалось подтвердить код. Запросите новый.";
 
-export function NativeEmailPreview() {
+export function NativeEmailPreview({ turnstileSiteKey }: { turnstileSiteKey?: string } = {}) {
   const operation = useRef<AbortController | null>(null);
   const [pending, setPending] = useState(false);
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [awaitingCode, setAwaitingCode] = useState(false);
   const [message, setMessage] = useState("");
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const challenge = useRef<TurnstileHandle | null>(null);
+  const setChallenge = useCallback((handle: TurnstileHandle) => { challenge.current = handle; }, []);
 
   useEffect(() => () => operation.current?.abort(), []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (operation.current) return;
-    if (awaitingCode ? !/^[0-9]{6}$/u.test(code) : !email.trim()) return;
+    const payload = awaitingCode
+      ? (/^[0-9]{6}$/u.test(code) ? { code } : null)
+      : prepareNativeEmailCodeRequest(email, Boolean(turnstileSiteKey), captchaToken);
+    if (!payload) return;
+    if (!awaitingCode && turnstileSiteKey) setCaptchaToken(null);
     const controller = new AbortController();
     operation.current = controller;
     setPending(true);
@@ -38,7 +47,7 @@ export function NativeEmailPreview() {
         cache: "no-store",
         redirect: "error",
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(awaitingCode ? 12_000 : 18_000)]),
-        body: JSON.stringify(awaitingCode ? { code } : { email: email.trim() }),
+        body: JSON.stringify(payload),
       });
       if (controller.signal.aborted) return;
       if (response.status === 204) {
@@ -64,6 +73,7 @@ export function NativeEmailPreview() {
         setMessage(awaitingCode ? verifyError : requestError);
       }
     } finally {
+      if (!controller.signal.aborted && !awaitingCode && turnstileSiteKey) challenge.current?.reset();
       if (!controller.signal.aborted && !navigating) {
         operation.current = null;
         setPending(false);
@@ -88,7 +98,11 @@ export function NativeEmailPreview() {
             />
         </label>
       ) : null}
-      <Button type="submit" disabled={pending}>
+      {turnstileSiteKey && !awaitingCode ? (
+        <TurnstileWidget action="native_email_code" siteKey={turnstileSiteKey}
+          onToken={setCaptchaToken} onReady={setChallenge} />
+      ) : null}
+      <Button type="submit" disabled={pending || Boolean(turnstileSiteKey && !awaitingCode && !captchaToken)}>
         {awaitingCode ? "Подтвердить код" : "Запросить код"}
       </Button>
       {awaitingCode ? (

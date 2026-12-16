@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { NativeEmailPreview } from "@/app/auth/v1/email/native-email-preview";
+import { loadNativeEmailAvailability } from "@/app/auth/v1/email/load-native-email-availability";
 import { nativeEmailPreviewEnabled } from "@/app/auth/v1/email/preview-enabled";
 
 import { AuthTurnstileProvider, LoginForm, TelegramLoginButton } from "@/frontend/components/auth-forms";
@@ -42,9 +43,19 @@ export default async function LoginPage({
 
   const nativePreview = nativeEmailPreviewEnabled(process.env);
   if (nativePreview && params.native === "email") {
+    const availability = await loadNativeEmailAvailability();
     return (
       <AuthShell title="Вход по коду" description="Тестовый кабинет RemnaShop. Используйте адрес тестового аккаунта.">
-        <NativeEmailPreview />
+        {availability.kind === "available" ? (
+          <NativeEmailPreview turnstileSiteKey={availability.turnstileSiteKey} />
+        ) : (
+          <>
+            <p role="status">{availability.kind === "unsupported-challenge"
+              ? "Проверка безопасности RemnaShop пока не поддерживается в тестовом входе."
+              : "Сейчас вход по коду недоступен."}</p>
+            <Link href="/login">Вернуться к обычному входу</Link>
+          </>
+        )}
       </AuthShell>
     );
   }
