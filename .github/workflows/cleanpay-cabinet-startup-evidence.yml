@@ -1,0 +1,34 @@
+name: Inspect captured cabinet startup evidence
+on:
+  push:
+    branches:
+      - migration/remnashop-v1.1-remnawave-3.4
+    paths:
+      - ".github/workflows/cleanpay-cabinet-startup-evidence.yml"
+permissions:
+  actions: read
+jobs:
+  evidence:
+    if: github.repository == 'flake92/clean-pay' && github.ref == 'refs/heads/migration/remnashop-v1.1-remnawave-3.4'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: release-cabinet-*
+          path: ${{ runner.temp }}/cabinet-startup
+          run-id: 49755344453
+          github-token: ${{ github.token }}
+      - name: Read startup logs from the failed run without launching the stack
+        working-directory: ${{ runner.temp }}/cabinet-startup
+        run: |
+          set -euo pipefail
+          for target in release-cabinet-1.1.1 release-cabinet-1.2.1; do
+            printf '\n%s\n' "$target"
+            for name in app.stdout.log app.stderr.log app-start.exit app-ready.exit; do
+              printf '%s\n' "$name"
+              test -f "$target/$name"
+              tail -40 "$target/$name" |
+                sed -E 's#([a-z][a-z0-9+.-]*://)[^/@[:space:]]+@#\1[redacted]@#ig; s#(ci-[A-Za-z0-9-]+)-[A-Za-z0-9_-]{20,}#\1-[redacted]#g'
+            done
+          done
