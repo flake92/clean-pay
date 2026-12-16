@@ -7,7 +7,7 @@ import {
   getEnv,
   loadNativeSession,
   nativeOrigin,
-  nativeSessionEnabled,
+  nativeCabinetReadSessionEnabled,
   readBoundedResponseText,
   readNativeSessionHandle,
   ServiceError,
@@ -29,7 +29,7 @@ async function readBoundedJson(response: Response) {
 }
 
 export async function POST(request: Request) {
-  if (!nativeSessionEnabled() || process.env.CLEAN_PAY_V1_RENEWAL_QUOTE !== "true"
+  if (!nativeCabinetReadSessionEnabled() || process.env.CLEAN_PAY_V1_RENEWAL_QUOTE !== "true"
     || process.env.CLEAN_PAY_V1_RENEWAL_CATALOG !== "true") return reply(404);
   if (!validateRequestSource({ headers: request.headers, trustedAppUrl: getEnv().publicAppUrl }).ok) return reply(403);
   const handle = readNativeSessionHandle(request);

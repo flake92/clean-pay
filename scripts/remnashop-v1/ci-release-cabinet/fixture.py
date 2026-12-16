@@ -188,7 +188,8 @@ async def test_cleanpay_release_image_owned_read(
 
     async with uow:
         mine = await create_subscription(
-            subscription_repository, user_repository, telegram_id=77061, remnawave_user_id=77061
+            subscription_repository, user_repository, telegram_id=77061, remnawave_user_id=77061,
+            plan_id=fixed_checkout_offer.id, public_code=fixed_checkout_offer.public_code,
         )
         other = await create_subscription(
             subscription_repository, user_repository, telegram_id=77062, remnawave_user_id=77062
@@ -299,6 +300,25 @@ async def test_cleanpay_release_image_owned_read(
             assert not _YOOKASSA_REQUESTS
             print("PASS release image: native catalog and 500 RUB quote, unsupported duration denied, no payment request")
 
+            renewal_catalog = "/auth/v1/session/subscriptions/renewal-catalog"
+            renewal_quote = "/auth/v1/session/subscriptions/quote"
+            renewal_selection = {**base_selection, "renew_subscription_id": mine.id}
+            listed_renewal = await cleanpay.post(renewal_catalog, headers=headers, json={"subscription_id": mine.id})
+            assert listed_renewal.status_code == 200 and listed_renewal.headers["cache-control"] == "no-store"
+            assert listed_renewal.json()["subscription_id"] == mine.id
+            assert [row["id"] for row in listed_renewal.json()["items"]] == [fixed_checkout_offer.id]
+            priced_renewal = await cleanpay.post(renewal_quote, headers=headers, json=renewal_selection)
+            assert priced_renewal.status_code == 200 and priced_renewal.headers["cache-control"] == "no-store"
+            assert priced_renewal.json()["currency"] == "RUB"
+            assert Decimal(priced_renewal.json()["final_price"]) == Decimal("500.00")
+            assert (await cleanpay.post(renewal_catalog, headers=headers, json={"subscription_id": other.id})).status_code == 404
+            foreign_renewal = {**renewal_selection, "renew_subscription_id": other.id}
+            assert (await cleanpay.post(renewal_quote, headers=headers, json=foreign_renewal)).status_code == 404
+            after_renewal_quote = await subscription_repository.get_by_id(mine.id)
+            assert after_renewal_quote.expire_at == mine.expire_at and after_renewal_quote.status is mine.status
+            assert not _YOOKASSA_REQUESTS
+            print("PASS release image: owned renewal availability and 500 RUB quote, foreign denied, no payment or extension")
+
             assert "Оформить тестовый заказ" in cabinet.text
             path = "/cabinet/checkout/rehearsal"
             request_body = {
@@ -344,6 +364,9 @@ async def test_cleanpay_release_image_owned_read(
             assert (await cleanpay.post(catalog_path, headers=headers)).status_code == 401
             assert (await cleanpay.post(quote_path, headers=headers, json=base_selection)).status_code == 401
             print("PASS release image: revoked session denied for catalog and quote")
+            assert (await cleanpay.post(renewal_catalog, headers=headers, json={"subscription_id": mine.id})).status_code == 401
+            assert (await cleanpay.post(renewal_quote, headers=headers, json=renewal_selection)).status_code == 401
+            print("PASS release image: revoked session denied for renewal catalog and quote")
             assert (await cleanpay.post(devices_path + str(mine.id), headers=headers)).status_code == 401
             assert [entry["hwid"] for entry in remnawave_hwid_store[mine.remnawave_user_id]] == [raw_hwid]
             print("PASS release image: one owned device, raw HWID hidden, peer and revoked session denied")
