@@ -27,9 +27,47 @@ cabinetvalkey="cp-cabinet-vk-$GITHUB_RUN_ID"
 app="cp-release-cabinet-$GITHUB_RUN_ID"
 network="cp-isolated-cabinet-$GITHUB_RUN_ID"
 sensitive="$(mktemp -d "$RUNNER_TEMP/cabinet-env.XXXXXX")"
+fence="CPRELEASE-$GITHUB_RUN_ID"
+runner_uid="$(id -u)"
+fences_started=0
+remove_checkout_fences() {
+  local tool status=0
+  if [ "$fences_started" = 0 ]; then return 0; fi
+  for tool in iptables ip6tables; do
+    if sudo -n "$tool" -w -C OUTPUT -m owner --uid-owner "$runner_uid" -j "$fence" >/dev/null 2>&1; then
+      sudo -n "$tool" -w -D OUTPUT -m owner --uid-owner "$runner_uid" -j "$fence" || status=1
+    fi
+    if sudo -n "$tool" -w -S "$fence" >/dev/null 2>&1; then
+      sudo -n "$tool" -w -F "$fence" && sudo -n "$tool" -w -X "$fence" || status=1
+    fi
+  done
+  return "$status"
+}
+install_checkout_fences() {
+  local tool
+  for tool in iptables ip6tables; do sudo -n "$tool" -w -S OUTPUT >/dev/null || return 1; done
+  # The runner is disposable. Install only after builds and dependency downloads.
+  fences_started=1
+  for tool in iptables ip6tables; do
+    sudo -n "$tool" -w -N "$fence" || return 1
+    sudo -n "$tool" -w -A "$fence" -o lo -j RETURN || return 1
+    if [ "$tool" = iptables ]; then
+      sudo -n "$tool" -w -A "$fence" -d "$ip/32" -p tcp --dport 4000 -j RETURN || return 1
+      sudo -n "$tool" -w -A "$fence" -d "$ip/32" -m conntrack --ctstate ESTABLISHED -j RETURN || return 1
+      sudo -n "$tool" -w -A "$fence" -m conntrack --ctdir ORIGINAL --ctorigdst 127.0.0.1/32 -j RETURN || return 1
+    fi
+    sudo -n "$tool" -w -A "$fence" -j REJECT || return 1
+    sudo -n "$tool" -w -I OUTPUT 1 -m owner --uid-owner "$runner_uid" -j "$fence" || return 1
+    sudo -n "$tool" -w -C OUTPUT -m owner --uid-owner "$runner_uid" -j "$fence" || return 1
+    sudo -n "$tool" -w -C "$fence" -j REJECT || return 1
+  done
+  printf '%s\n' 'IPv4 and IPv6 egress denied outside approved local peers.'
+}
+
 cleanup() {
   local rc=$?
   trap - EXIT
+  remove_checkout_fences > "$evidence/egress-cleanup.stdout.log" 2> "$evidence/egress-cleanup.stderr.log" || rc=1
   local name
   if docker container inspect "$app" >/dev/null 2>&1; then
     docker logs "$app" > "$evidence/app.stdout.log" 2> "$evidence/app.stderr.log" || rc=1
@@ -99,9 +137,11 @@ checkout_password="$(random_secret)"
 printf '::add-mask::%s\n' "$checkout_password"
 export CLEAN_PAY_CABINET_TEST_CONTAINER="$app"
 capture checkout-db docker exec "$pg" createdb -U "$DATABASE_USER" cleanpay_release_checkout
-capture checkout-journal bash -c '
-  docker exec -i "$1" psql -v ON_ERROR_STOP=1 -U "$2" -d cleanpay_release_checkout < "$3"
-' _ "$pg" "$DATABASE_USER" "$root/scripts/remnashop-v1/native-order-dispatch-rehearsal.sql"
+configure_checkout_journal() {
+  docker exec -i "$pg" psql -v ON_ERROR_STOP=1 -U "$DATABASE_USER" -d cleanpay_release_checkout \
+    < "$root/scripts/remnashop-v1/native-order-dispatch-rehearsal.sql"
+}
+capture checkout-journal configure_checkout_journal
 configure_checkout_role() {
   printf "%s\n" \
     "CREATE ROLE cleanpay_release_checkout_app LOGIN PASSWORD '$checkout_password';" \
@@ -222,5 +262,6 @@ dst=tests/modules/cabinet_auth/test_cleanpay_release_image_owned_read.py
 test ! -e "$dst"
 cat tests/modules/cabinet_auth/test_email_code_routes.py "$root/scripts/remnashop-v1/ci-release-cabinet/fixture.py" > "$dst"
 sha256sum "$dst" >> "$evidence/inputs.txt"
+capture outbound-fence install_checkout_fences
 capture test timeout 150s "$target/.venv/bin/python" -m pytest -q -s --tb=short "$dst::test_cleanpay_release_image_owned_read" --junitxml="$evidence/result.junit.xml"
 cat "$evidence/test.stdout.log"

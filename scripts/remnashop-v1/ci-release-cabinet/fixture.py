@@ -13,6 +13,7 @@ from tests.modules.transactions.test_public_router import (
     _PaymentHttpProvider,
     _YOOKASSA_REQUESTS,
     _enable_yookassa,
+    _yookassa_payment_created,
     make_test_container,
     plan as checkout_plan,
 )
@@ -46,12 +47,30 @@ async def test_cleanpay_release_image_owned_read(
     subscription_repository: SubscriptionRepository,
     fixed_checkout_offer,
     gateway_repository,
+    monkeypatch,
 ) -> None:
     # Constructing the original client installs the stock fixture container on api_app.
     assert client is not None
     address = "cabinet-owner@example.com"
     await _enable_yookassa(gateway_repository)
     _YOOKASSA_REQUESTS.clear()
+    actual_transport = httpx.AsyncHTTPTransport.handle_async_request
+    local_cleanpay_origin = httpx.URL(os.environ["CLEANPAY_TEST_APP"])
+
+    async def isolated_transport(transport, request):
+        if request.method == "POST" and request.url == httpx.URL("https://api.yookassa.ru/v3/payments"):
+            await request.aread()
+            return _yookassa_payment_created(request)
+        if (request.url.scheme, request.url.host, request.url.port) == (
+            local_cleanpay_origin.scheme, local_cleanpay_origin.host, local_cleanpay_origin.port,
+        ):
+            return await actual_transport(transport, request)
+        raise AssertionError("Unexpected external HTTP attempt in isolated cabinet fixture")
+
+    # The uvicorn app can instantiate a different HTTP client than the stock
+    # pytest client; intercept its actual HTTP transport as well as DI's mock.
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", isolated_transport)
+
     async with uow:
         mine = await create_subscription(
             subscription_repository, user_repository, telegram_id=77061, remnawave_user_id=77061
