@@ -27,6 +27,7 @@ const publicPagePaths = new Set([
   "/auth/v1/session/subscriptions/devices",
   "/auth/v1/session/subscriptions/connect",
   "/auth/v1/session/transactions",
+  "/auth/v1/session/transactions/status",
   "/auth/v1/session/legacy-transactions",
   "/auth/v1/session/gifts/metadata",
   "/auth/v1/session/gifts/staging-checkout",
