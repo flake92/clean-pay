@@ -61,6 +61,19 @@ it("requires the explicit non-production flag, trusted source and native session
   expect(isPublicPath(path+"/order")).toBe(false);
 });
 
+it("allows only the pinned isolated production origins through to the session guard",async()=>{
+  vi.stubEnv("NODE_ENV","production");
+  vi.stubEnv("CLEAN_PAY_V1_ISOLATED_RELEASE_CABINET","true");
+  vi.stubEnv("APP_URL","https://pay.ci.clean-pay.dev");
+  vi.stubEnv("NEXT_PUBLIC_APP_URL","https://pay.ci.clean-pay.dev");
+  expect((await invoke()).status).toBe(404);
+  vi.stubEnv("CLEAN_PAY_V1_API_ORIGIN","https://remnashop-cabinet.test:8443");
+  expect((await invoke()).status).toBe(401);
+  vi.stubEnv("APP_URL","https://app.test");
+  expect((await invoke()).status).toBe(404);
+  expect(transport).not.toHaveBeenCalled();
+});
+
 it("uses the stored bearer and surfaces only the currency and exact amounts",async()=>{
   const {handle}=await save();
   transport.mockResolvedValueOnce(Response.json(catalog)).mockResolvedValueOnce(Response.json({

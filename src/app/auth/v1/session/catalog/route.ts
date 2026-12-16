@@ -7,7 +7,7 @@ import {
   readBoundedResponseText,
   loadNativeSession,
   nativeOrigin,
-  nativeSessionEnabled,
+  nativeCabinetReadSessionEnabled,
   readNativeSessionHandle,
   validateRequestSource,
 } from "@/app/_composition/remnashop-v1-runtime";
@@ -18,7 +18,7 @@ const reply = (status: number) => new NextResponse(null, { status, headers: secu
 // Base catalog only. Currency prices are estimates before gateway/actor quote;
 // a visible plan is not a checkout authorization or renewal recommendation.
 export async function POST(request: Request) {
-  if (!nativeSessionEnabled() || process.env.CLEAN_PAY_V1_BASE_CATALOG !== "true") return reply(404);
+  if (!nativeCabinetReadSessionEnabled() || process.env.CLEAN_PAY_V1_BASE_CATALOG !== "true") return reply(404);
   if (!validateRequestSource({ headers: request.headers, trustedAppUrl: getEnv().publicAppUrl }).ok) return reply(403);
   const handle = readNativeSessionHandle(request);
   if (!handle) return reply(401);

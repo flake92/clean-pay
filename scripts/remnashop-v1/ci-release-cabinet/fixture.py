@@ -280,7 +280,24 @@ async def test_cleanpay_release_image_owned_read(
             assert own_device["device_model"] == "Fixture phone" and "hwid" not in own_device
             assert (await cleanpay.post(devices_path + str(other.id), headers=headers)).status_code == 404
 
-            assert (await cleanpay.post("/auth/v1/session/catalog", headers=headers)).status_code == 404
+            catalog_path = "/auth/v1/session/catalog"
+            quote_path = "/auth/v1/session/quote"
+            catalog = await cleanpay.post(catalog_path, headers=headers)
+            assert catalog.status_code == 200 and catalog.headers["cache-control"] == "no-store"
+            (selected_plan,) = [row for row in catalog.json()["items"] if row["id"] == fixed_checkout_offer.id]
+            (duration,) = [row for row in selected_plan["durations"] if row["days"] == 30]
+            (rub,) = [row for row in duration["prices"] if row["currency"] == "RUB"]
+            assert Decimal(rub["price"]) == Decimal("500.00")
+            base_selection = {"plan_id": fixed_checkout_offer.id, "duration_days": 30, "currency": "RUB"}
+            quote = await cleanpay.post(quote_path, headers=headers, json=base_selection)
+            assert quote.status_code == 200 and quote.headers["cache-control"] == "no-store"
+            assert quote.json()["currency"] == "RUB"
+            assert Decimal(quote.json()["base_price"]) == Decimal("500.00")
+            assert Decimal(quote.json()["final_price"]) == Decimal("500.00")
+            unsupported = await cleanpay.post(quote_path, headers=headers, json={**base_selection, "duration_days": 31})
+            assert unsupported.status_code == 404
+            assert not _YOOKASSA_REQUESTS
+            print("PASS release image: native catalog and 500 RUB quote, unsupported duration denied, no payment request")
 
             assert "Оформить тестовый заказ" in cabinet.text
             path = "/cabinet/checkout/rehearsal"
@@ -324,6 +341,9 @@ async def test_cleanpay_release_image_owned_read(
             )
             assert (await cleanpay.delete("/auth/v1/session", headers=headers)).status_code == 204
             assert (await cleanpay.post(path, headers=headers, json=request_body)).status_code == 401
+            assert (await cleanpay.post(catalog_path, headers=headers)).status_code == 401
+            assert (await cleanpay.post(quote_path, headers=headers, json=base_selection)).status_code == 401
+            print("PASS release image: revoked session denied for catalog and quote")
             assert (await cleanpay.post(devices_path + str(mine.id), headers=headers)).status_code == 401
             assert [entry["hwid"] for entry in remnawave_hwid_store[mine.remnawave_user_id]] == [raw_hwid]
             print("PASS release image: one owned device, raw HWID hidden, peer and revoked session denied")

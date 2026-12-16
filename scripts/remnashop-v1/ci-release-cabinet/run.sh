@@ -217,6 +217,8 @@ Object.assign(vars, {
   CLEAN_PAY_V1_SUBSCRIPTION_LIST: "true",
   CLEAN_PAY_V1_SUBSCRIPTION_CONNECT: "true",
   CLEAN_PAY_V1_SUBSCRIPTION_DEVICES: "true",
+  CLEAN_PAY_V1_BASE_CATALOG: "true",
+  CLEAN_PAY_V1_BASE_QUOTE: "true",
   NODE_EXTRA_CA_CERTS: "/run/isolated-remnashop.pem",
 });
 writeFileSync(process.argv[3], Object.entries(vars).map(([k, v]) => `${k}=${v}`).join("\n") + "\n", { mode: 0o600 });
