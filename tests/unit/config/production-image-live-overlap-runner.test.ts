@@ -569,14 +569,18 @@ describe("ephemeral production-image live overlap runner", () => {
     expect(validate).toContain("npm run test:coverage");
     expect(validate).toContain("npm run test:coverage:frontend");
     expect(validate).toContain("npm run build");
-    expect(productionImage).toContain("github.event_name == 'schedule'");
-    expect(productionImage).toContain(
-      "github.event_name == 'workflow_dispatch' && inputs.browser_mode != 'navigation-contract'",
+    expect(workflowTriggers).toMatch(/legacy_visual_ab:[^]*?default: false\n\s+type: boolean/u);
+    const gate = productionImage.slice(
+      productionImage.indexOf("    if: >-"),
+      productionImage.indexOf("    runs-on:"),
+    ).replace(/\s+/gu, " ").trim();
+    expect(gate).toBe(
+      "if: >- github.event_name == 'workflow_dispatch' && " +
+      "(inputs.browser_mode == 'repair-contract' || " +
+      "(inputs.legacy_visual_ab == true && " +
+      `contains(fromJSON('["full","chatwoot-diagnostic"]'), inputs.browser_mode)))`,
     );
-    expect(productionImage).toContain(
-      "github.event_name == 'push' && contains(github.event.head_commit.message, '[chatwoot-diagnostic]')",
-    );
-    expect(productionImage).not.toContain("github.event_name == 'pull_request'");
+    expect(workflow).not.toContain("[chatwoot-diagnostic]");
     expect(productionImage).not.toContain("continue-on-error:");
   });
 
@@ -963,12 +967,11 @@ describe("ephemeral production-image live overlap runner", () => {
     expect(workflow).toContain("browser_mode:");
     expect(workflow).toContain("- chatwoot-diagnostic");
     expect(workflow).toContain(
-      "contains(github.event.head_commit.message, '[chatwoot-diagnostic]')",
+      "CLEAN_PAY_LIVE_OVERLAP_PROVIDER_MODE: \${{ (inputs.browser_mode == 'chatwoot-diagnostic') " +
+      "&& 'defer-chatwoot-diagnostic' || 'prove' }}",
     );
-    expect(workflow.match(/contains\(github\.event\.head_commit\.message, '\[chatwoot-diagnostic\]'\)/gu))
-      .toHaveLength(11);
     expect(workflow).toContain(
-      "CLEAN_PAY_LIVE_OVERLAP_PROVIDER_MODE: ${{ ((github.event_name == 'workflow_dispatch'",
+      "CLEAN_PAY_LIVE_OVERLAP_PROVIDER_MODE: \${{ steps.provider_phase.outputs.execution_mode }}",
     );
     expect(workflow).not.toContain("continue-on-error:");
   });
