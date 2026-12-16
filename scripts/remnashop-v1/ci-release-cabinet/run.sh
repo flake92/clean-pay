@@ -106,8 +106,13 @@ capture certificate openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 1 \
   -subj '/CN=remnashop-cabinet.test' -addext 'subjectAltName=DNS:remnashop-cabinet.test'
 chmod 0444 "$CLEANPAY_TLS_CERT"
 
-export CLEAN_PAY_FIXTURE_PUBLIC_APP_URL=https://pay.ci.clean-pay.dev
-export CLEAN_PAY_FIXTURE_TURNSTILE_SITE_KEY=ci-turnstile-site-key-not-real
+export NEXT_PUBLIC_APP_URL=https://pay.ci.clean-pay.dev
+export TURNSTILE_ENABLED=true TURNSTILE_SITE_KEY=ci-turnstile-site-key-not-real
+export NEXT_PUBLIC_BRAND_NAME="Clean Pay" NEXT_PUBLIC_BRAND_LOGO_URL=/clean-pay-logo.png
+export CLEAN_PAY_FIXTURE_PUBLIC_APP_URL="$NEXT_PUBLIC_APP_URL"
+export CLEAN_PAY_FIXTURE_TURNSTILE_SITE_KEY="$TURNSTILE_SITE_KEY"
+export CLEAN_PAY_FIXTURE_BRAND_NAME="$NEXT_PUBLIC_BRAND_NAME"
+export CLEAN_PAY_FIXTURE_BRAND_LOGO_URL="$NEXT_PUBLIC_BRAND_LOGO_URL"
 capture synthetic-env node tests/fixtures/write-synthetic-production-env.mjs "$sensitive/compose.env"
 # Scope the runtime environment to the application, not the database bootstrap or peers.
 node --input-type=module - "$sensitive/compose.env" "$sensitive/app.env" <<'ENV_JS'
@@ -135,15 +140,19 @@ Object.assign(vars, {
 });
 writeFileSync(process.argv[3], Object.entries(vars).map(([k, v]) => `${k}=${v}`).join("\n") + "\n", { mode: 0o600 });
 ENV_JS
-build_version="$(node scripts/security/compute-public-build-contract.mjs --version)"
-build_hash="$(node scripts/security/compute-public-build-contract.mjs)"
+capture build-contract-version node scripts/security/compute-public-build-contract.mjs --version
+capture build-contract-hash node scripts/security/compute-public-build-contract.mjs
+build_version="$(cat "$evidence/build-contract-version.stdout.log")"
+build_hash="$(cat "$evidence/build-contract-hash.stdout.log")"
 capture app-build docker build --target runner \
   --tag "clean-pay:release-cabinet-$GITHUB_RUN_ID" \
   --build-arg CLEAN_PAY_RELEASE=local --build-arg CLEAN_PAY_REVISION="$GITHUB_SHA" \
   --build-arg CLEAN_PAY_PUBLIC_BUILD_CONTRACT_VERSION="$build_version" \
   --build-arg CLEAN_PAY_PUBLIC_BUILD_CONTRACT_SHA256="$build_hash" \
-  --build-arg NEXT_PUBLIC_APP_URL="$CLEAN_PAY_FIXTURE_PUBLIC_APP_URL" \
-  --build-arg TURNSTILE_ENABLED=true --build-arg TURNSTILE_WIDGET_ID="$CLEAN_PAY_FIXTURE_TURNSTILE_SITE_KEY" .
+  --build-arg NEXT_PUBLIC_APP_URL="$NEXT_PUBLIC_APP_URL" \
+  --build-arg TURNSTILE_ENABLED="$TURNSTILE_ENABLED" --build-arg TURNSTILE_WIDGET_ID="$TURNSTILE_SITE_KEY" \
+  --build-arg NEXT_PUBLIC_BRAND_NAME="$NEXT_PUBLIC_BRAND_NAME" \
+  --build-arg NEXT_PUBLIC_BRAND_LOGO_URL="$NEXT_PUBLIC_BRAND_LOGO_URL" .
 capture app-start docker run --detach --name "$app" --network "$network" \
   --read-only --cap-drop ALL --security-opt no-new-privileges:true \
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777 \
