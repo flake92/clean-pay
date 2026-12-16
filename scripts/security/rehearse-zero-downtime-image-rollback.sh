@@ -394,9 +394,13 @@ compose_for_env() (
   export CLEAN_PAY_PROVISION_ENV_FILE="$env_file.provision"
   export CLEAN_PAY_RECONCILIATION_ENV_FILE="$env_file.reconciliation"
   export CLEAN_PAY_RETENTION_ENV_FILE="$env_file.retention"
+  compose_layers=(-f "$COMPOSE_MANIFEST")
+  if [[ ${CLEAN_PAY_CI_REGISTRY_MIRRORS:-} == 1 ]]; then
+    compose_layers+=(-f "$ROOT_DIR/scripts/security/fixtures/ci-data-service-registry.compose.yml")
+  fi
   timeout --signal=TERM --kill-after=20s 600s \
     docker compose --project-name "$PROJECT_NAME" \
-      --env-file "$env_file" -f "$COMPOSE_MANIFEST" "$@"
+      --env-file "$env_file" "${compose_layers[@]}" "$@"
 )
 
 assert_compose_service_image() {
@@ -1036,10 +1040,22 @@ cmp --silent -- "$ROOT_DIR/.dockerignore" "$PREVIOUS_SOURCE_DIR/.dockerignore" \
 BASELINE_CONTEXT_ALLOWLIST_PROVEN=true
 
 PHASE=build-previous-images
+previous_ci_recipe_args=()
+if [[ ${CLEAN_PAY_CI_REGISTRY_MIRRORS:-} == 1 ]]; then
+  [[ ${GITHUB_ACTIONS:-} == true ]] || fail "Rollback recipe override is isolated CI only"
+  previous_ci_recipe="$TEMPORARY_DIR/cleanpay-ci-previous.Dockerfile"
+  [[ ! -e $previous_ci_recipe && ! -L $previous_ci_recipe ]] || fail "CI rollback recipe path already exists"
+  bash "$ROOT_DIR/scripts/security/write-ci-registry-dockerfile.sh" "$PREVIOUS_SOURCE_DIR/Dockerfile" > "$previous_ci_recipe"
+  {
+    printf 'previous-revision=%s\n' "$PREVIOUS_REVISION"
+    sha256sum "$PREVIOUS_SOURCE_DIR/Dockerfile" "$previous_ci_recipe"
+  } > "$OUTPUT_DIR/previous-image-recipes.log"
+  previous_ci_recipe_args=(--file "$previous_ci_recipe")
+fi
 [[ -z $(docker image ls --quiet --no-trunc "$PREVIOUS_APP_REFERENCE") \
   && -z $(docker image ls --quiet --no-trunc "$PREVIOUS_MIGRATION_REFERENCE") ]] \
   || fail "a disposable previous-image tag is already in use"
-timeout --signal=TERM --kill-after=20s 900s docker build \
+timeout --signal=TERM --kill-after=20s 900s docker build "${previous_ci_recipe_args[@]}" \
   --target runner \
   --label io.clean-pay.image-rollback.owner=clean-pay-image-rollback-v1 \
   --label "io.clean-pay.image-rollback.project=$PROJECT_NAME" \
@@ -1057,7 +1073,7 @@ timeout --signal=TERM --kill-after=20s 900s docker build \
   "$PREVIOUS_SOURCE_DIR"
 PREVIOUS_APP_IMAGE_ID=$(image_id "$PREVIOUS_APP_REFERENCE")
 PREVIOUS_APP_EVIDENCE="\"$PREVIOUS_APP_IMAGE_ID\""
-timeout --signal=TERM --kill-after=20s 900s docker build \
+timeout --signal=TERM --kill-after=20s 900s docker build "${previous_ci_recipe_args[@]}" \
   --target migration \
   --label io.clean-pay.image-rollback.owner=clean-pay-image-rollback-v1 \
   --label "io.clean-pay.image-rollback.project=$PROJECT_NAME" \
@@ -1069,6 +1085,10 @@ timeout --signal=TERM --kill-after=20s 900s docker build \
   --tag "$PREVIOUS_MIGRATION_REFERENCE" \
   "$PREVIOUS_SOURCE_DIR"
 PREVIOUS_MIGRATION_IMAGE_ID=$(image_id "$PREVIOUS_MIGRATION_REFERENCE")
+if (( ${#previous_ci_recipe_args[@]} )); then
+  printf 'previous-app=%s\nprevious-migration=%s\n' "$PREVIOUS_APP_IMAGE_ID" "$PREVIOUS_MIGRATION_IMAGE_ID" \
+    >> "$OUTPUT_DIR/previous-image-recipes.log"
+fi
 [[ "$PREVIOUS_APP_IMAGE_ID" != "$TARGET_APP_IMAGE_ID" \
   && "$PREVIOUS_MIGRATION_IMAGE_ID" != "$TARGET_MIGRATION_IMAGE_ID" \
   && "$PREVIOUS_APP_IMAGE_ID" != "$PREVIOUS_MIGRATION_IMAGE_ID" ]] \

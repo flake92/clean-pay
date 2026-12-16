@@ -125,7 +125,7 @@ jobs:
       contents: read
     env:
       SHELLCHECK_IMAGE: koalaman/shellcheck-alpine:v0.11.0@sha256:9955be09ea7f0dbf7ae942ac1f2094355bb30d96fffba0ec09f5432207544002
-      HADOLINT_IMAGE: hadolint/hadolint:v2.14.0-alpine@sha256:7aba693c1442eb31c0b015c129697cb3b6cb7da589d85c7562f9deb435a6657c
+      HADOLINT_IMAGE: ghcr.io/hadolint/hadolint@sha256:7aba693c1442eb31c0b015c129697cb3b6cb7da589d85c7562f9deb435a6657c
       ACTIONLINT_IMAGE: rhysd/actionlint:1.7.7@sha256:887a259a5a534f3c4f36cb02dca341673c6089431057242cdc931e9f133147e9
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -247,7 +247,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
+        image: public.ecr.aws/docker/library/postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
         env:
           POSTGRES_DB: clean_pay
           POSTGRES_USER: clean_pay
@@ -308,7 +308,7 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
+        image: public.ecr.aws/docker/library/postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
         env:
           POSTGRES_DB: clean_pay
           POSTGRES_USER: clean_pay_bootstrap
@@ -365,7 +365,7 @@ jobs:
         # catalog differs from the migrated one: every new migration boundary
         # needs its restored fingerprint in DATABASE_REVIEWED_CATALOG_STATE_ALTERNATES.
         env:
-          POSTGRES_TOOLS_IMAGE: postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
+          POSTGRES_TOOLS_IMAGE: public.ecr.aws/docker/library/postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
         run: |
           set -euo pipefail
           dump="$RUNNER_TEMP/clean-pay-restore-check.dump"
@@ -432,6 +432,7 @@ jobs:
       NEXT_PUBLIC_BRAND_NAME: Clean Pay
       NEXT_PUBLIC_BRAND_LOGO_URL: /clean-pay-logo.png
       CLEAN_PAY_DEPLOY_SOURCE: build
+      CLEAN_PAY_CI_REGISTRY_MIRRORS: '1'
       CLEAN_PAY_IMAGE: clean-pay:ci
       CLEAN_PAY_MIGRATION_IMAGE: clean-pay-migration:ci
     steps:
@@ -446,9 +447,12 @@ jobs:
         run: bash scripts/security/verify-data-service-sandbox.sh
       - name: Build both exact executable container targets
         run: |
+          ci_dockerfile="$(mktemp)"
+          trap 'rm -f -- "$ci_dockerfile"' EXIT
+          bash scripts/security/write-ci-registry-dockerfile.sh Dockerfile > "$ci_dockerfile"
           public_contract_version="$(node scripts/security/compute-public-build-contract.mjs --version)"
           public_contract_sha256="$(node scripts/security/compute-public-build-contract.mjs)"
-          docker build \
+          docker build --file "$ci_dockerfile" \
             --target runner \
             --build-arg CLEAN_PAY_RELEASE=ci \
             --build-arg CLEAN_PAY_REVISION="$GITHUB_SHA" \
@@ -461,7 +465,7 @@ jobs:
             --build-arg NEXT_PUBLIC_BRAND_LOGO_URL="$NEXT_PUBLIC_BRAND_LOGO_URL" \
             --tag clean-pay:ci \
             .
-          docker build \
+          docker build --file "$ci_dockerfile" \
             --target migration \
             --build-arg CLEAN_PAY_RELEASE=ci \
             --build-arg CLEAN_PAY_REVISION="$GITHUB_SHA" \
@@ -469,6 +473,8 @@ jobs:
             --build-arg CLEAN_PAY_PUBLIC_BUILD_CONTRACT_SHA256="$public_contract_sha256" \
             --tag clean-pay-migration:ci \
             .
+          sha256sum Dockerfile "$ci_dockerfile" > clean-pay-ci-build-recipes.log
+          docker image inspect --format '{{.Id}}' clean-pay:ci clean-pay-migration:ci >> clean-pay-ci-build-recipes.log
       - name: Smoke-test migration image environment validation
         run: |
           docker run --rm --read-only --cap-drop ALL \
@@ -641,6 +647,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           path: |
+            clean-pay-ci-build-recipes.log
             clean-pay-application.trivy.json
             clean-pay-migration.trivy.json
             clean-pay-application.vulnerability-attestation.json
@@ -665,6 +672,7 @@ jobs:
           path: |
             .image-rollback-rehearsal/report.json
             .image-rollback-rehearsal/traffic/result.json
+            .image-rollback-rehearsal/previous-image-recipes.log
 
   production-image-browser-journey:
     # Keep the offline repair contracts runnable. The legacy four-image A/B
@@ -752,7 +760,7 @@ jobs:
             --env PGUSER=clean_pay_bootstrap \
             --env PGPASSWORD=synthetic \
             --volume "$fixture_file:/fixture/db-observer-provision.sh:ro" \
-            postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73 \
+            public.ecr.aws/docker/library/postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73 \
             /fixture/db-observer-provision.sh \
             >/dev/null 2>&1
           status=$?
@@ -995,6 +1003,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
+      CLEAN_PAY_CI_REGISTRY_MIRRORS: '1'
       REMNASHOP_SOURCE: ${{ github.workspace }}/.migration-remnashop
       REHEARSAL_OUTPUT_DIR: ${{ github.workspace }}/.migration-rehearsal
     steps:
@@ -1006,7 +1015,12 @@ jobs:
           node-version-file: .node-version
       - name: Rehearse populated Clean Pay session, payment and rollback migrations
         shell: bash
-        run: bash scripts/security/rehearse-clean-pay-migrations.sh
+        run: |
+          ci_dockerfile="$(mktemp)"
+          trap 'rm -f -- "$ci_dockerfile"' EXIT
+          bash scripts/security/write-ci-registry-dockerfile.sh Dockerfile > "$ci_dockerfile"
+          CLEAN_PAY_CI_MIGRATION_DOCKERFILE="$ci_dockerfile" \
+            bash scripts/security/rehearse-clean-pay-migrations.sh
       - name: Check out the exact reviewed Remnashop migration source
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -1040,6 +1054,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
+      CLEAN_PAY_CI_POSTGRES_IMAGE: public.ecr.aws/docker/library/postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
+      CLEAN_PAY_CI_REDIS_IMAGE: public.ecr.aws/docker/library/redis@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf
+      CLEAN_PAY_CI_VALKEY_IMAGE: ghcr.io/valkey-io/valkey@sha256:de31910896150d5e754a07d57d227cfdde4e258ddd0d1aa4607f2d2f95843715
+      CLEAN_PAY_CI_NODE_ALPINE_IMAGE: public.ecr.aws/docker/library/node@sha256:d32cdf619f63fe0471182d08996dd516c6275bb5fd31ae06e55a570bd9e1ad43
       CLEAN_PAY_DEVCONTAINER_PROJECT: clean-pay-e2e-${{ github.run_id }}-${{ github.run_attempt }}
       REMNASHOP_HOST_SOURCE: ${{ github.workspace }}/.e2e-remnashop
       REMNASHOP_BUILD_REVISION: 63c2873dea8367e2a3c3b757d5084951379d64a5

@@ -1,0 +1,6 @@
+# CI rollback only. Replace registry origins, never image bytes.
+services:
+  postgres:
+    image: public.ecr.aws/docker/library/postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
+  redis:
+    image: public.ecr.aws/docker/library/redis@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf

@@ -3,8 +3,18 @@ set -Eeuo pipefail
 
 readonly PROJECT_NAME="clean-pay-data-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-0}-$$-$RANDOM"
 readonly SOURCE_COMPOSE_FILE="docker-compose.yml"
-readonly POSTGRES_IMAGE="postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73"
-readonly REDIS_IMAGE="redis:7-alpine@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf"
+readonly POSTGRES_ORIGIN="postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73"
+POSTGRES_IMAGE=$POSTGRES_ORIGIN
+if [[ ${CLEAN_PAY_CI_REGISTRY_MIRRORS:-} == 1 ]]; then
+  POSTGRES_IMAGE="public.ecr.aws/docker/library/postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73"
+fi
+readonly POSTGRES_IMAGE
+readonly REDIS_ORIGIN="redis:7-alpine@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf"
+REDIS_IMAGE=$REDIS_ORIGIN
+if [[ ${CLEAN_PAY_CI_REGISTRY_MIRRORS:-} == 1 ]]; then
+  REDIS_IMAGE="public.ecr.aws/docker/library/redis@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf"
+fi
+readonly REDIS_IMAGE
 
 if [[ ! -f "$SOURCE_COMPOSE_FILE" || -L "$SOURCE_COMPOSE_FILE" ]]; then
   printf 'sandbox compose file must be a regular non-symlink: %s\n' "$SOURCE_COMPOSE_FILE" >&2
@@ -24,6 +34,13 @@ readonly COMPOSE_FILE="$TEMPORARY_PROJECT_DIR/docker-compose.yml"
 # isolated copy with synthetic role files instead of reading or touching an
 # operator's repository environment files.
 cp -- "$SOURCE_COMPOSE_FILE" "$COMPOSE_FILE"
+if [[ ${CLEAN_PAY_CI_REGISTRY_MIRRORS:-} == 1 ]]; then
+  for image in "$POSTGRES_ORIGIN" "$REDIS_ORIGIN"; do
+    [[ $(grep -Fxc "    image: $image" "$COMPOSE_FILE") == 1 ]] || exit 1
+  done
+  sed -i -e "s|^    image: $POSTGRES_ORIGIN\\$|    image: $POSTGRES_IMAGE|" \
+    -e "s|^    image: $REDIS_ORIGIN\\$|    image: $REDIS_IMAGE|" "$COMPOSE_FILE"
+fi
 printf '%s\n' \
   'NEXT_PUBLIC_APP_URL=https://sandbox.clean-pay.invalid' \
   'TURNSTILE_ENABLED=true' \
