@@ -1,0 +1,61 @@
+name: CleanPay S0 diagnostic (schema only)
+on:
+  push:
+    branches: [migration/remnashop-v1.1-remnawave-3.4]
+    paths: ['.github/cleanpay-s0-diagnostic.activate']
+permissions:
+  contents: read
+jobs:
+  schema:
+    if: github.repository == 'flake92/clean-pay' && github.ref == 'refs/heads/migration/remnashop-v1.1-remnawave-3.4' && github.event_name == 'push' && github.event.forced == false && github.event.created == false && github.event.deleted == false && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {version: '1.1.1', sha: fd26e04dad7fc3326e1c1527e8a07001a7a4e4bd, revision: '1058'}
+          - {version: '1.2.1', sha: 08521ce2848f52ec94e726cb965edeca0242bc46, revision: '1069'}
+    env:
+      S0_PIN: ${{ matrix.sha }}
+      S0_HEAD: ${{ matrix.revision }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Admit exact migration-only push
+        id: admit
+        env:
+          S0_EVENT_BEFORE: ${{ github.event.before }}
+          S0_EVENT_AFTER: ${{ github.event.after }}
+          S0_EVENT_FORCED: ${{ toJSON(github.event.forced) }}
+          S0_EVENT_CREATED: ${{ toJSON(github.event.created) }}
+          S0_EVENT_DELETED: ${{ toJSON(github.event.deleted) }}
+        run: bash scripts/remnashop-v1/ci-s0-diagnostic/admit.sh
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: remnashop/remnashop
+          ref: ${{ matrix.sha }}
+          path: s0-upstream
+          persist-credentials: false
+      - name: Verify and stage pinned dependencies
+        env:
+          S0_OUT: ${{ runner.temp }}/s0-evidence
+          S0_PREP: ${{ runner.temp }}/s0-prep
+        run: bash scripts/remnashop-v1/ci-s0-diagnostic/prepare.sh
+      - name: Apply stock migrations and independently read back the schema
+        env:
+          S0_OUT: ${{ runner.temp }}/s0-evidence
+          S0_PREP: ${{ runner.temp }}/s0-prep
+        run: bash scripts/remnashop-v1/ci-s0-diagnostic/schema.sh
+      - if: always() && steps.admit.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: s0-schema-${{ matrix.version }}
+          path: |
+            ${{ runner.temp }}/s0-evidence/*.log
+            ${{ runner.temp }}/s0-evidence/*.txt
+            ${{ runner.temp }}/s0-evidence/prepare.exit
+          if-no-files-found: warn
+          retention-days: 10
