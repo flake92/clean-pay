@@ -2,7 +2,7 @@ name: CleanPay S0 diagnostic (schema only)
 on:
   push:
     branches: [migration/remnashop-v1.1-remnawave-3.4]
-    paths: ['.github/cleanpay-s0-diagnostic.activate']
+    paths: ['.github/cleanpay-s0-diagnostic.retry1']
 permissions:
   contents: read
 jobs:

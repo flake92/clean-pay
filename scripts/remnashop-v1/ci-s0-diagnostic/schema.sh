@@ -17,7 +17,10 @@ esac
 [[ -z "${DOCKER_CONFIG:-}" && -S /var/run/docker.sock ]] || die 'unexpected Docker configuration'
 [[ "$S0_OUT" == "$RUNNER_TEMP/"* && "$S0_PREP" == "$RUNNER_TEMP/"* ]] || die 'unexpected scratch parent'
 [[ "$S0_OUT" != "$S0_PREP" && -d "$S0_OUT" && "$(realpath -e "$S0_OUT")" == "$S0_OUT" ]] || die 'unexpected evidence path'
-[[ "$S0_SRC" == "$GITHUB_WORKSPACE/s0-upstream/backend" && "$(realpath -e "$S0_SRC")" == "$S0_SRC" && "$S0_PY" == "$S0_PREP/"* && -x "$S0_PY" ]] || die 'unexpected source or Python path'
+[[ "$S0_SRC" == "$GITHUB_WORKSPACE/s0-upstream/backend" &&
+   "$(realpath -e -- "$S0_SRC")" == "$S0_SRC" ]] || die 'unexpected source path'
+[[ "$S0_PY" == "$S0_SRC/.venv/bin/python" && -x "$S0_PY" &&
+   "$(realpath -e -- "$S0_PY")" == "$S0_PREP/python/bin/python3.12" ]] || die 'unexpected Python path or target'
 [[ -r "$S0_SRC/alembic.ini" && ! -e "$S0_SRC/.env" && ! -e "$S0_SRC/../.env" && ! -e "$S0_SRC/../../.env" ]] || die 'missing Alembic config or detected dotenv'
 [[ "$(id -u)" != 0 && "$(id -g)" != 0 && "$(id -u)" == "$(id -ru)" && "$(id -g)" == "$(id -rg)" ]] || die 'nonroot runner required'
 [[ "$(git -C "$S0_SRC" rev-parse HEAD)" == "$S0_PIN" ]] || die 'source git pin mismatch'
@@ -45,8 +48,9 @@ cleanup() {
     docker_local logs "$cid" >"$run/postgres.stdout" 2>"$run/postgres.stderr"
     scrub postgres.stdout || cleanup_rc=1
     scrub postgres.stderr || cleanup_rc=1
-    docker_local rm -fv "$cid" >"$S0_OUT/cleanup.stdout.log" 2>"$S0_OUT/cleanup.stderr.log"
-    (( $? == 0 )) || cleanup_rc=1
+    if ! docker_local rm -fv "$cid" >"$S0_OUT/cleanup.stdout.log" 2>"$S0_OUT/cleanup.stderr.log"; then
+      cleanup_rc=1
+    fi
   fi
   rm -f -- "$run/pg.env" "$run/runtime.env" "$run/identity.json"
   rm -f -- "$run/"*.stdout "$run/"*.stderr
