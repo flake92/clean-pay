@@ -54,7 +54,8 @@ jobs:
       - name: Observe staging only
         shell: bash
         run: |
-          export STAGE_NODE="$(command -v node)"
+          STAGE_NODE="$(command -v node)"
+          export STAGE_NODE
           /usr/bin/python3 -E -B scripts/remnashop-v1/ci-renew-stage/stage_gate.py stage
       - name: Upload staging observation only (no transferable image)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
