@@ -1,0 +1,8 @@
+{
+  "mode": "stage-only",
+  "revision": "5fd71c3f73c4151fef130bab1044185496fb1ea7",
+  "origin": "https://pay.ci.clean-pay.dev",
+  "build_contract": "ac103eb063cab43a79ccaab05dc7dcfd244c4f014ac35d11b6a356c9d16470a9",
+  "node_sha256": "67ca5783febb8bf85736c79fcdd92c8d6d465a0eb2a082672bcdfa76a506751c",
+  "browser_archive_sha256": "7501f4d7659320a25c86568246c2ca87f5517860fb4af0e165d67c2e940fb84e"
+}
