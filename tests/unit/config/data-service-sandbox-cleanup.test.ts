@@ -4,6 +4,15 @@ import { describe, expect, it } from "vitest";
 
 const postgresImage = "postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73";
 const redisImage = "redis:7-alpine@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf";
+const composeImageConfig = JSON.stringify({ services: {
+  postgres: { image: postgresImage },
+  redis: { image: redisImage },
+} });
+function imageMetadata(role: "postgres" | "redis", image: string) {
+  return JSON.stringify({ Os: "linux", Architecture: "amd64", RepoDigests: [role + "@" + image.split("@")[1]] });
+}
+
+const startupMarker = "mock Compose up reached";
 const cleanupFailureMarker = "data-service sandbox exact cleanup was not proven";
 const sandboxProcessTimeoutMs = 30_000;
 const sandboxTestTimeoutMs = sandboxProcessTimeoutMs + 5_000;
@@ -25,11 +34,12 @@ timeout() {
 docker() {
 if [[ \${1:-} == compose ]]; then
   command_line=" $* "
-  if [[ $command_line == *" config --images postgres redis "* ]]; then
-    printf '%s\\n%s\\n' '${postgresImage}' '${redisImage}'
+  if [[ $command_line == *" config --format json postgres redis "* ]]; then
+    printf '%s\\n' '${composeImageConfig}'
     return 0
   fi
   if [[ $command_line == *" up --detach --wait --wait-timeout 120 --pull never postgres redis "* ]]; then
+    printf '%s\\n' '${startupMarker}' >&2
     [[ $mode == combined-failure ]] && return 23
     return 0
   fi
@@ -45,9 +55,22 @@ if [[ \${1:-} == compose ]]; then
     [[ $mode == down-failure || $mode == combined-failure ]] && return 41
     return 0
   fi
-  return 0
+  if [[ $command_line == *" ps " || $command_line == *" logs --no-color postgres redis " ]]; then
+    return 0
+  fi
+  return 64
 fi
 if [[ \${1:-} == image && \${2:-} == inspect ]]; then
+  if [[ \${3:-} == --format ]]; then
+    [[ $# == 5 && $4 == '{{json .}}' ]] || return 64
+    case "$5" in
+      '${postgresImage}') printf '%s\\n' '${imageMetadata("postgres", postgresImage)}' ;;
+      '${redisImage}') printf '%s\\n' '${imageMetadata("redis", redisImage)}' ;;
+      *) return 64 ;;
+    esac
+    return 0
+  fi
+  [[ $# == 3 && ( $3 == '${postgresImage}' || $3 == '${redisImage}' ) ]] || return 64
   return 0
 fi
 if [[ \${1:-} == ps ]]; then
@@ -90,7 +113,7 @@ source "\${1:?sandbox script path is required}"
     {
       cwd: process.cwd(),
       encoding: "utf8",
-      env: process.env,
+      env: { ...process.env, CLEAN_PAY_CI_REGISTRY_MIRRORS: "0" },
       input: harness,
       timeout: sandboxProcessTimeoutMs,
     },
@@ -102,6 +125,8 @@ describe("data-service sandbox exact cleanup", () => {
     const result = runSandbox("down-failure");
 
     expect(result.status).not.toBe(0);
+    expect(result.stdout).toContain("PostgreSQL and Redis sandbox runtime verification passed.");
+    expect(result.stderr).toContain(startupMarker);
     expect(result.stderr).toContain(cleanupFailureMarker);
   }, sandboxTestTimeoutMs);
 
@@ -109,6 +134,8 @@ describe("data-service sandbox exact cleanup", () => {
     const result = runSandbox("owned-remnant");
 
     expect(result.status).not.toBe(0);
+    expect(result.stdout).toContain("PostgreSQL and Redis sandbox runtime verification passed.");
+    expect(result.stderr).toContain(startupMarker);
     expect(result.stderr).toContain(cleanupFailureMarker);
   }, sandboxTestTimeoutMs);
 
@@ -116,6 +143,7 @@ describe("data-service sandbox exact cleanup", () => {
     const result = runSandbox("combined-failure");
 
     expect(result.status).toBe(23);
+    expect(result.stderr).toContain(startupMarker);
     expect(result.stderr).toContain(cleanupFailureMarker);
   }, sandboxTestTimeoutMs);
 });

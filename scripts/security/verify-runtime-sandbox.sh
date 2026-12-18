@@ -61,11 +61,14 @@ export CLEAN_PAY_BIND=127.0.0.1
 export CLEAN_PAY_PORT=4017
 
 compose() {
+  local -a layers=(--file "$COMPOSE_FILE" --file "$COMPOSE_TEST_FILE")
+  if [[ ${CLEAN_PAY_CI_REGISTRY_MIRRORS:-} == 1 ]]; then
+    layers+=(--file "$(pwd)/scripts/security/fixtures/ci-data-service-registry.compose.yml")
+  fi
   docker compose \
     --project-name "$PROJECT_NAME" \
     --env-file "$TEMPORARY_DIR/.env" \
-    --file "$COMPOSE_FILE" \
-    --file "$COMPOSE_TEST_FILE" \
+    "${layers[@]}" \
     --profile reconciliation \
     "$@"
 }
