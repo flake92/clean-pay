@@ -2,7 +2,7 @@
 name: move-e2e-panel
 services:
   remnawave:
-    image: ghcr.io/remnawave/backend:3.4.11@sha256:a5b9f81fe2cfacec1c41bd2bb43fa1a5980228b81aa2e744be4adffa3a00135b
+    image: ${PANEL_IMAGE:?}
     container_name: remnawave
     hostname: remnawave
     env_file: panel.env
@@ -19,7 +19,9 @@ services:
     networks: [remnawave-network]
   remnawave-db:
     image: public.ecr.aws/docker/library/postgres@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636
+    container_name: remnawave-db
     env_file: panel.env
+    volumes: [remnawave-db-data:/var/lib/postgresql]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 3s
@@ -46,4 +48,5 @@ networks:
   remnawave-network:
     name: remnawave-network
 volumes:
+  remnawave-db-data:
   valkey-socket:

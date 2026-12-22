@@ -301,7 +301,8 @@ git checkout -- public
 - не менее 8 ГиБ свободного места и `vm.overcommit_memory=1` на хосте Docker;
 - Remnashop на том же Docker daemon (ветка `main` форка
   [flake92/remnashop](https://github.com/flake92/remnashop), не теги `v0.x`);
-- Remnawave **2.8.0** или новее и ноды **remnanode 2.8.0** или новее;
+- Remnawave **2.8.0** или новее из ветки 2.x и ноды **remnanode 2.8.0** или новее. С Remnawave 3.x форк не
+  работает: она нужна RemnaShop 1.2 и обновляется [во время переезда](docs/remnashop-1.2-move.ru.md);
 - домен Clean Pay, DNS и HTTPS reverse proxy;
 - токены Remnashop, Remnawave и Telegram, а также ключи Cloudflare Turnstile.
 
