@@ -22,9 +22,9 @@ UPDATE users SET merged_into_user_id = 2, merged_at = now() WHERE id = 6;
 UPDATE users SET email_news_enabled = true, email_news_enabled_at = now() WHERE id = 5;
 
 INSERT INTO subscriptions (id, user_id, user_remna_id, status, is_trial, traffic_limit, device_limit, traffic_limit_strategy, internal_squads, expire_at, url, plan_snapshot) VALUES
-  (1, 2, gen_random_uuid(), 'ACTIVE', false, 100, 3, 'MONTH', '{}', date_trunc('day', now()) + interval '20 days', 'https://sub.example.test/shortanna',
+  (1, 2, '00000000-0000-4000-8000-0000000000a1', 'ACTIVE', false, 100, 3, 'MONTH', '{}', date_trunc('day', now()) + interval '20 days', 'https://sub.example.test/shortanna',
    '{"id":1,"name":"Про","type":"BOTH","duration":30,"traffic_limit":100,"device_limit":3,"traffic_limit_strategy":"MONTH","is_trial":false}'),
-  (2, 3, gen_random_uuid(), 'ACTIVE', false, 0, 0, 'NO_RESET', '{}', date_trunc('day', now()) + interval '9 days', 'https://sub.example.test/shortboris',
+  (2, 3, '00000000-0000-4000-8000-0000000000a2', 'ACTIVE', false, 0, 0, 'NO_RESET', '{}', date_trunc('day', now()) + interval '9 days', 'https://sub.example.test/shortboris',
    '{"id":2,"name":"Макс","type":"UNLIMITED","duration":30,"traffic_limit":0,"device_limit":0,"traffic_limit_strategy":"NO_RESET","is_trial":false}');
 UPDATE users SET current_subscription_id = 1 WHERE id = 2;
 UPDATE users SET current_subscription_id = 2 WHERE id = 3;

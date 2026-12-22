@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Moves a fork 0064 database to RemnaShop 1.2 next to the original, on the same
 # PostgreSQL server. The original database is only ever read: going back means
-# starting the old stack again. See docs/remnashop-1.2-move.ru.md.
+# starting the old stack again on the panel as it was. See docs/remnashop-1.2-move.ru.md.
 set -Eeuo pipefail
 umask 077
 

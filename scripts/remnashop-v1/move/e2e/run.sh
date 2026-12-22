@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The whole move of docs/remnashop-1.2-move.ru.md on a throwaway machine: the fork's
-# database, a real Remnawave 3.x, the released RemnaShop 1.2 and CleanPay's deploy.sh.
+# database, a real Remnawave going from 2.8 to 3.4, the released RemnaShop 1.2 and CleanPay's deploy.sh.
 # Uses fixed container names and rewrites deploy/prod/.env: never run it on a server.
 set -Eeuo pipefail
 [[ ${CI:-} == true ]] || { echo "run.sh is for a disposable CI machine only" >&2; exit 1; }
@@ -8,6 +8,9 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd -- "$here/../../../.." && pwd)
 work=${WORK_DIR:?}; fork=${FORK_SOURCE:?}; stock=${STOCK_SOURCE:?}
 image=ghcr.io/remnashop/remnashop:v1.2.1@sha256:06083bc8a55d729f3121264fbf0a30756e41e150b14ebbb479aad3876ce0338b
+panel_2=ghcr.io/remnawave/backend:2.8.1@sha256:361f9bb0b183d4fcefea2f1f7163db490e2aa1ec3b4bdde016a9ab9229ce956b
+panel_3=ghcr.io/remnawave/backend:3.4.11@sha256:a5b9f81fe2cfacec1c41bd2bb43fa1a5980228b81aa2e744be4adffa3a00135b
+panel() { PANEL_IMAGE=$1 docker compose -f "$work/docker-compose.panel.yml" "${@:2}"; }
 say() { printf '\n==== %s\n' "$*"; }
 secret() { openssl rand -hex 24; }
 failed() {
@@ -22,12 +25,12 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=rehearsal" -keyout 
   -addext "subjectAltName=DNS:api.yookassa.ru,DNS:shop.ci.clean-pay.dev,DNS:pay.ci.clean-pay.dev" 2>/dev/null
 chmod 644 "$work/edge/tls.key"; cp "$here/edge.mjs" "$work/edge/"; cp "$here/docker-compose.panel.yml" "$work/"
 webhook_secret=$(secret)$(secret)
-curl -fsSL https://raw.githubusercontent.com/remnawave/backend/3.4.11/.env.sample -o "$work/panel.env"
-sed -i "s/^APP_SECRET=.*/APP_SECRET=$(secret)$(secret)/; s/^SUB_PUBLIC_DOMAIN=.*/SUB_PUBLIC_DOMAIN=subscription.ci.clean-pay.dev/
+curl -fsSL https://raw.githubusercontent.com/remnawave/backend/2.8.1/.env.sample -o "$work/panel.env"
+sed -i "s/^JWT_AUTH_SECRET=.*/JWT_AUTH_SECRET=$(secret)$(secret)/; s/^JWT_API_TOKENS_SECRET=.*/JWT_API_TOKENS_SECRET=$(secret)$(secret)/; s/^SUB_PUBLIC_DOMAIN=.*/SUB_PUBLIC_DOMAIN=subscription.ci.clean-pay.dev/
   s/^PANEL_DOMAIN=.*/PANEL_DOMAIN=panel.ci.clean-pay.dev/; s/^WEBHOOK_ENABLED=.*/WEBHOOK_ENABLED=true/
   s|^WEBHOOK_URL=.*|WEBHOOK_URL=https://shop.ci.clean-pay.dev/api/v1/remnawave|; s/^WEBHOOK_SECRET_HEADER=.*/WEBHOOK_SECRET_HEADER=$webhook_secret/" "$work/panel.env"
 echo "NODE_EXTRA_CA_CERTS=/edge/tls.crt" >>"$work/panel.env"
-docker compose -f "$work/docker-compose.panel.yml" up -d --wait --quiet-pull
+panel "$panel_2" up -d --wait --quiet-pull
 PANEL_TOKEN=$(node "$here/panel.mjs" setup); export PANEL_TOKEN
 
 say "Old shop: the fork's own database at revision 0064"
@@ -47,6 +50,7 @@ APP_AUTH_SERVICE_KEY=$service_key
 BOT_TOKEN=123456:$(openssl rand -hex 17)a
 BOT_SECRET_TOKEN=$(secret)
 BOT_API_BASE_URL=http://edge:8080
+WEB_ENABLED=true
 BOT_OWNER_ID=1000
 BOT_SUPPORT_USERNAME=support
 REMNAWAVE_HOST=remnawave
@@ -100,6 +104,11 @@ move="$here/../move.sh"
 MOVE_DB_CONTAINER=remnashop-db "$move" check
 (cd "$fork" && docker compose rm --stop --force remnashop remnashop-taskiq-worker remnashop-taskiq-scheduler)
 before=$(original)
+# The panel: the old shop knows only 2.x, the new one only 3.x.
+cp "$work/panel.env" "$work/panel-2.env"
+docker exec remnawave-db pg_dump -Fc -U postgres -d postgres >"$work/remnawave-2.dump"; [[ -s $work/remnawave-2.dump ]]
+sed -i 's/^JWT_AUTH_SECRET=/APP_SECRET=/' "$work/panel.env"
+panel "$panel_3" up -d --wait --quiet-pull
 docker network connect --alias remnashop-db remnawave-network remnashop-db
 docker network connect --alias remnashop-redis remnawave-network remnashop-redis
 MOVE_DB_CONTAINER=remnashop-db MOVE_STACK_DIR="$work/v1" MOVE_BACKUP_DIR="$work/move-backups" "$move" run
@@ -139,6 +148,11 @@ curl -fsS http://127.0.0.1:8025/bot1/setWebhook -d url=https://shop.ci.clean-pay
 ./deploy.sh down
 (cd "$work/v1" && docker compose rm --stop --force remnashop remnashop-admin-api remnashop-telegram remnashop-worker remnashop-scheduler)
 sed -i 's|^CLEAN_PAY_REMNASHOP_API=.*|CLEAN_PAY_REMNASHOP_API=|' deploy/prod/.env
+panel "$panel_3" stop remnawave
+docker exec remnawave-db psql -Xq -v ON_ERROR_STOP=1 -U postgres -d template1 -c 'DROP DATABASE postgres WITH (FORCE)' -c 'CREATE DATABASE postgres'
+docker exec -i remnawave-db pg_restore --exit-on-error -U postgres -d postgres <"$work/remnawave-2.dump"
+cp "$work/panel-2.env" "$work/panel.env"
+panel "$panel_2" up -d --wait --force-recreate remnawave remnawave-redis
 echo BOT_RESET_WEBHOOK=true >>"$fork/.env"
 (cd "$fork" && docker compose up -d); healthy remnashop remnashop-taskiq-worker remnashop-taskiq-scheduler
 CURL_CA_BUNDLE="$work/edge/tls.crt" ./deploy.sh up
