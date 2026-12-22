@@ -48,6 +48,11 @@ INSERT INTO promocode_activations (id, promocode_id, user_id) VALUES (1, 2, 3);
 INSERT INTO referrals (id, level, referrer_id, referred_id) VALUES (1, 'FIRST', 2, 3);
 INSERT INTO referral_rewards (id, referral_id, user_id, type, amount, is_issued, state, issued_at) VALUES (1, 1, 2, 'EXTRA_DAYS', 5, true, 'ISSUED', now());
 
+-- One device to carry, one behind a push service RemnaShop 1.2 does not talk to.
+INSERT INTO web_push_subscriptions (id, user_id, endpoint, p256dh, auth, user_agent) VALUES
+  (1, 3, 'https://fcm.googleapis.com/fcm/send/boris', 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', 'tBHItJI5svbpez7KI4CCXg', 'Chrome'),
+  (2, 3, 'https://push.example.test/boris', 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', 'tBHItJI5svbpez7KI4CCXg', 'Other');
+
 -- The rows above name their ids; the old shop must go on after them.
 DO $$
 DECLARE r record;

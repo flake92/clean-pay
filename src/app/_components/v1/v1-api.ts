@@ -85,6 +85,7 @@ const reasons: Record<string, string> = {
   DEEPLINK_EXPIRED: "Привязка не подтверждена вовремя. Попробуйте ещё раз.",
   DEEPLINK_DECLINED: "Привязка отклонена в Telegram.",
   NAME_INVALID: "В имени должны быть буквы или цифры.",
+  PUSH_ENDPOINT_NOT_ALLOWED: "Этот браузер использует неподдерживаемый сервис уведомлений.",
   PERMISSION_DENIED: "Сотрудники меняют это в панели управления магазина.",
   RATE_LIMITED: "Слишком много попыток. Подождите минуту.",
 };

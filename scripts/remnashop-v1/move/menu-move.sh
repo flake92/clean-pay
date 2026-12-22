@@ -505,6 +505,10 @@ mv_step_data() {
   fi
   # RemnaShop's own "next steps" are for a move by hand: here the menu does them.
   mv_script run 2>&1 | tee "$(mv_work)/move.log" | sed '/^Next steps:/,/Delete old-version data/d' || die 'Данные не перенесены. Старая база не изменена. Причина — выше; исправьте её и продолжите или откатите переезд.'
+  # Never worth stopping the move: a customer can turn notifications on again.
+  if { grep -E '^WEB_PUSH_VAPID_(PUBLIC_KEY|PRIVATE_KEY|SUBJECT)=' "$REMNASHOP_DIR/.env" || true; } | mv_script push 2>&1 \
+    | tee -a "$(mv_work)/move.log" | sed -n 's/^push keys: .*devices carried: \([0-9]*\), left: \([0-9]*\)$/    Push в браузере: перенесено устройств \1, не перенесено \2/p'; then ok 'Push-уведомления включены в новом магазине'
+  else warn 'Push-уведомления не перенеслись. Клиенты смогут включить их, когда вы создадите ключи в панели магазина.'; fi
 }
 
 mv_step_emails() {

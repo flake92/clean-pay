@@ -2,12 +2,15 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
+import { PushNotificationsCard } from "@/frontend/components/push-notifications-card";
 import { Button, InputText } from "@/frontend/components/sakai/form-foundation";
+import { releaseDevicePush } from "@/frontend/lib/push-logout";
 import { callV1, dateText, money, period, reason } from "./v1-api";
 import { V1Account } from "./v1-account";
 import { Card } from "./v1-card";
 import { FormMessage } from "./v1-message";
 import { V1Purchase, type Purchase } from "./v1-purchase";
+import { v1Push } from "./v1-push";
 
 type Subscription = {
   id: number; status: string; is_trial: boolean; is_unlimited: boolean; expire_at: string; grace_until?: string | null;
@@ -159,10 +162,13 @@ function Promocode({ subscriptions, onDone }: { subscriptions: Subscription[]; o
   );
 }
 
-export function V1Cabinet({ inviteBase, planCode = null }: { inviteBase: string; planCode?: string | null }) {
+export function V1Cabinet({ inviteBase, planCode = null, renewId = null }: {
+  inviteBase: string; planCode?: string | null; renewId?: number | null;
+}) {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [failed, setFailed] = useState(false);
-  const [purchase, setPurchase] = useState<Purchase | null>(planCode ? { type: "NEW", planCode } : null);
+  const [purchase, setPurchase] = useState<Purchase | null>(planCode ? { type: "NEW", planCode }
+    : renewId ? { type: "RENEW", subscriptionId: renewId } : null);
   const [notice, setNotice] = useState("");
 
   const load = useCallback(async () => {
@@ -175,6 +181,7 @@ export function V1Cabinet({ inviteBase, planCode = null }: { inviteBase: string;
   useEffect(() => { void load(); }, [load]);
 
   async function logout() {
+    await releaseDevicePush(v1Push.remove);
     await fetch("/auth/v1/session", { method: "DELETE", credentials: "same-origin", cache: "no-store" }).catch(() => null);
     window.location.assign("/login");
   }
@@ -196,7 +203,7 @@ export function V1Cabinet({ inviteBase, planCode = null }: { inviteBase: string;
   if (purchase) {
     return <V1Purchase purchase={purchase} email={overview.profile.email} onClose={() => {
       setPurchase(null); void load();
-      if (planCode) window.history.replaceState(null, "", "/cabinet"); // a reload must not reopen the plan
+      if (planCode || renewId) window.history.replaceState(null, "", "/cabinet"); // a reload must not reopen it
     }} />;
   }
   const { subscriptions, orders, referral, trial } = overview;
@@ -226,6 +233,7 @@ export function V1Cabinet({ inviteBase, planCode = null }: { inviteBase: string;
         </Card>
       ) : null}
       <V1Account name={overview.profile.name ?? ""} onChanged={load} />
+      <PushNotificationsCard available api={v1Push} />
       <Card title="Платежи">
         {orders === null ? <p className="m-0">Не удалось загрузить платежи.</p> : orders.length === 0 ? <p className="m-0 text-600">Платежей пока нет.</p> : (
           <ul className="list-none p-0 m-0 flex flex-column gap-3">

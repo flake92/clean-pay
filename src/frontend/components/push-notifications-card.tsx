@@ -4,10 +4,10 @@ import { Card } from "primereact/card";
 
 import { LinkButton } from "@/frontend/components/prime/link-button";
 import { Button, Message } from "@/frontend/components/sakai/form-foundation";
-import { usePushNotificationsController } from "@/frontend/hooks/use-push-notifications-controller";
+import { usePushNotificationsController, type PushApi } from "@/frontend/hooks/use-push-notifications-controller";
 
-export function PushNotificationsCard({ available }: { available: boolean }) {
-  const { status, pending, message, enable, disable } = usePushNotificationsController(available);
+export function PushNotificationsCard({ available, api }: { available: boolean; api?: PushApi }) {
+  const { status, pending, message, enable, disable } = usePushNotificationsController(available, api);
 
   if (status === "hidden") return null;
 

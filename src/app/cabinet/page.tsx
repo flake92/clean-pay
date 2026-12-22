@@ -99,7 +99,7 @@ function LegacyCabinetPage() {
   );
 }
 
-type CabinetSearch = Promise<{ native?: string | string[]; plan?: string | string[] }>;
+type CabinetSearch = Promise<{ native?: string | string[]; plan?: string | string[]; renew?: string | string[] }>;
 
 async function hasPreviewSession(): Promise<boolean> {
   try {
