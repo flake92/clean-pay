@@ -47,3 +47,13 @@ INSERT INTO promocodes (id, code, is_active, reward_type, reward, plan_snapshot,
 INSERT INTO promocode_activations (id, promocode_id, user_id) VALUES (1, 2, 3);
 INSERT INTO referrals (id, level, referrer_id, referred_id) VALUES (1, 'FIRST', 2, 3);
 INSERT INTO referral_rewards (id, referral_id, user_id, type, amount, is_issued, state, issued_at) VALUES (1, 1, 2, 'EXTRA_DAYS', 5, true, 'ISSUED', now());
+
+-- The rows above name their ids; the old shop must go on after them.
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT table_name AS t, column_name AS c FROM information_schema.columns
+           WHERE table_schema = 'public' AND column_default LIKE 'nextval(%' LOOP
+    EXECUTE format('SELECT setval(pg_get_serial_sequence(%L, %L), coalesce(max(%I), 0) + 1, false) FROM public.%I', 'public.' || r.t, r.c, r.c, r.t);
+  END LOOP;
+END $$;

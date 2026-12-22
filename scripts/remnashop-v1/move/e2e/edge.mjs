@@ -1,5 +1,5 @@
 // Everything of the outside world the rehearsal needs, on one private address:
-// HTTPS in front of RemnaShop and CleanPay, a YooKassa stand-in and a mailbox. The shop and
+// HTTPS in front of RemnaShop and CleanPay, stand-ins for YooKassa and Telegram, and a mailbox. The shop and
 // CleanPay run unmodified and find these under the real host names.
 import { readFileSync } from "node:fs";
 import http from "node:http";
@@ -48,9 +48,28 @@ function proxy(request, response) {
 https.createServer({ key: readFileSync("/edge/tls.key"), cert: readFileSync("/edge/tls.crt") }, (request, response) =>
   (request.headers.host === "api.yookassa.ru" ? yookassa : proxy)(request, response)).listen(443);
 
-// The rehearsal's own handle: read a mail, pay an order.
+// Telegram as far as a shop needs it to start: who the bot is and where its updates go.
+let webhook = { url: "", secret: "" };
+const bot = { id: 123456, is_bot: true, first_name: "Rehearsal", username: "rehearsal_bot", can_join_groups: true, can_read_all_group_messages: false, supports_inline_queries: true };
+async function telegram(method, request, response) {
+  const body = await read(request);
+  if (method === "setWebhook") {
+    const form = await new Response(body, { headers: { "content-type": request.headers["content-type"] } }).formData();
+    webhook = { url: form.get("url"), secret: form.get("secret_token") };
+  }
+  if (method === "deleteWebhook") webhook = { url: "", secret: "" };
+  const result = method === "getMe" ? bot
+    : method === "getWebhookInfo" ? { url: webhook.url, has_custom_certificate: false, pending_update_count: 0 }
+      : method.startsWith("send") ? { message_id: 1, date: Math.floor(Date.now() / 1000), chat: { id: 1, type: "private" }, from: bot, text: "ok" } : true;
+  json(response, 200, { ok: true, result });
+}
+
+// The rehearsal's own handle: read a mail, pay an order, see who owns the bot.
 http.createServer(async (request, response) => {
   const url = new URL(request.url, "http://edge");
+  const method = /^\/bot[^/]+\/(\w+)$/u.exec(url.pathname)?.[1];
+  if (method) return telegram(method, request, response);
+  if (url.pathname === "/webhook") return json(response, 200, webhook);
   if (url.pathname === "/mail") return json(response, 200, mails.filter((mail) => mail.to === url.searchParams.get("to")));
   const payment = payments.get(url.searchParams.get("id"));
   if (url.pathname !== "/pay" || !payment) return json(response, 404, {});

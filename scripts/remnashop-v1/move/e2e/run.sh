@@ -35,16 +35,18 @@ docker build -q -t remnashop-fork:rehearsal "$fork"
 cp "$fork/docker-compose.prod.external.yml" "$fork/docker-compose.yml"
 sed -i 's|^  image: ghcr.io/.*|  image: remnashop-fork:rehearsal|' "$fork/docker-compose.yml"
 mkdir -p "$fork/logs" "$fork/assets" "$fork/backups"; chmod 777 "$fork/logs" "$fork/assets" "$fork/backups"
+api_key=$(secret); service_key=$(secret)
 crypt=$(openssl rand -base64 32 | tr '+/' '-_'); jwt=$(secret); database=$(secret); redis=$(secret)
 cat >"$fork/.env" <<ENV
 TASKIQ_DEPLOYMENT_ID=rehearsal
 APP_DOMAIN=shop.ci.clean-pay.dev
 APP_CRYPT_KEY=$crypt
 APP_JWT_SECRET=$jwt
-APP_API_KEY=$(secret)
-APP_AUTH_SERVICE_KEY=$(secret)
+APP_API_KEY=$api_key
+APP_AUTH_SERVICE_KEY=$service_key
 BOT_TOKEN=123456:$(openssl rand -hex 17)a
 BOT_SECRET_TOKEN=$(secret)
+BOT_API_BASE_URL=http://edge:8080
 BOT_OWNER_ID=1000
 BOT_SUPPORT_USERNAME=support
 REMNAWAVE_HOST=remnawave
@@ -53,11 +55,21 @@ REMNAWAVE_WEBHOOK_SECRET=$webhook_secret
 DATABASE_PASSWORD=$database
 REDIS_PASSWORD=$redis
 ENV
+chmod 750 "$fork"; chmod 600 "$fork/.env"
+printf 'networks:\n  remnawave-network: !override\n    name: remnawave-network\n    external: true\n' >"$fork/docker-compose.override.yml"
 (cd "$fork" && docker compose up -d --wait --quiet-pull remnashop-db remnashop-redis \
   && docker compose run --rm --no-deps --entrypoint ./docker-migrate.sh remnashop-migration)
 docker exec -i remnashop-db psql -Xq -v ON_ERROR_STOP=1 -U remnashop -d remnashop <"$here/../fixture-0064.sql"
+healthy() { # container...
+  for name in "$@"; do
+    for _ in $(seq 90); do [[ $(docker inspect -f '{{.State.Health.Status}}' "$name") == healthy ]] && continue 2; sleep 2; done
+    echo "$name is not healthy" >&2; return 1
+  done
+}
+# The old shop runs once, so that it owns the bot and remembers it, as a shop in use does.
+(cd "$fork" && docker compose up -d remnashop); healthy remnashop
+curl -fsS http://127.0.0.1:8025/webhook | grep -q shop.ci.clean-pay.dev
 original() { docker exec remnashop-db pg_dump -U remnashop -d remnashop | grep -vE '^.(un)?restrict' | sha256sum; }
-before=$(original)
 
 say "The move, step by step as in the instructions"
 cp "$stock/docker-compose.prod.external.yml" "$work/v1/docker-compose.yml"
@@ -86,6 +98,8 @@ ENV
 cp "$work/edge/tls.crt" "$work/v1/logs/ca.crt"; chmod -R a+rwX "$work/v1/logs" "$work/v1/backups"
 move="$here/../move.sh"
 MOVE_DB_CONTAINER=remnashop-db "$move" check
+(cd "$fork" && docker compose rm --stop --force remnashop remnashop-taskiq-worker remnashop-taskiq-scheduler)
+before=$(original)
 docker network connect --alias remnashop-db remnawave-network remnashop-db
 docker network connect --alias remnashop-redis remnawave-network remnashop-redis
 MOVE_DB_CONTAINER=remnashop-db MOVE_STACK_DIR="$work/v1" MOVE_BACKUP_DIR="$work/move-backups" "$move" run
@@ -98,7 +112,10 @@ say "CleanPay through its own deploy.sh"
 cd "$root"
 node tests/fixtures/write-synthetic-production-env.mjs deploy/prod/.env
 sed -i "s|^CLEAN_PAY_REMNASHOP_API=.*|CLEAN_PAY_REMNASHOP_API=v1|; s|^CLEAN_PAY_V1_API_ORIGIN=.*|CLEAN_PAY_V1_API_ORIGIN=https://shop.ci.clean-pay.dev|
-  s|^CLEAN_PAY_V1_PROXY_SECRET=.*|CLEAN_PAY_V1_PROXY_SECRET=$proxy|" deploy/prod/.env
+  s|^CLEAN_PAY_V1_PROXY_SECRET=.*|CLEAN_PAY_V1_PROXY_SECRET=$proxy|
+  s|^REMNASHOP_API_KEY=.*|REMNASHOP_API_KEY=$api_key|; s|^REMNASHOP_AUTH_SERVICE_KEY=.*|REMNASHOP_AUTH_SERVICE_KEY=$service_key|
+  s|^REMNASHOP_ENV_FILE=.*|REMNASHOP_ENV_FILE=$fork/.env|
+  s|^REMNASHOP_ENV_EXPECTED_UID=.*|REMNASHOP_ENV_EXPECTED_UID=$(id -u)|; s|^REMNASHOP_ENV_EXPECTED_GID=.*|REMNASHOP_ENV_EXPECTED_GID=$(id -g)|" deploy/prod/.env
 # Only the rehearsal's private certificate authority is added to the container.
 cp "$work/edge/tls.crt" "$work/ca.crt"
 sed -i "s|^      CLEAN_PAY_RUNTIME_ROLE: application\$|&\n      NODE_EXTRA_CA_CERTS: /rehearsal-ca.crt|
@@ -115,3 +132,14 @@ node "$here/journey.mjs"
 say "The original database is untouched"
 [[ $(original) == "$before" ]]
 echo "ok   same content as before the move"
+
+say "Back to the old shop, step by step as in the instructions"
+# The new shop's bot stayed off here: take the bot over for it, or the old shop would never have lost it.
+curl -fsS http://127.0.0.1:8025/bot1/setWebhook -d url=https://shop.ci.clean-pay.dev/new -d secret_token=new >/dev/null
+./deploy.sh down
+(cd "$work/v1" && docker compose rm --stop --force remnashop remnashop-admin-api remnashop-telegram remnashop-worker remnashop-scheduler)
+sed -i 's|^CLEAN_PAY_REMNASHOP_API=.*|CLEAN_PAY_REMNASHOP_API=|' deploy/prod/.env
+echo BOT_RESET_WEBHOOK=true >>"$fork/.env"
+(cd "$fork" && docker compose up -d); healthy remnashop remnashop-taskiq-worker remnashop-taskiq-scheduler
+CURL_CA_BUNDLE="$work/edge/tls.crt" ./deploy.sh up
+SERVICE_KEY=$service_key node "$here/rollback.mjs"
