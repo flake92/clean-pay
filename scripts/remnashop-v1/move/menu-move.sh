@@ -468,8 +468,12 @@ mv_step_data() {
   local redis
   if mv_target_exists; then
     [ "$(mv_get DATA_STARTED)" = 1 ] || die 'База remnashop_v1 уже есть, и создало её не меню. Разберитесь, что в ней, и удалите сами, если она не нужна.'
-    warn 'Прошлая попытка переноса не завершилась. Её неполная база remnashop_v1 будет удалена и собрана заново.'
+    warn 'База remnashop_v1 осталась от прошлой попытки. Меню сохранит её копию, удалит и соберёт заново из старой базы.'
     type_to_confirm ЗАНОВО || die 'Перенос отложен. Старая база не изменена.'
+    # After a rollback it may hold payments that exist nowhere else.
+    mkdir -p "$(mv_work)/database"
+    dump_database "$RS_DB" "$(mv_work)/database/remnashop_v1-previous-$(date +%Y%m%d-%H%M%S).dump" remnashop_v1 \
+      || die 'Не удалось сохранить копию прошлой попытки. Ничего не удалено.'
     db_query "$RS_DB" 'DROP DATABASE remnashop_v1' postgres
   fi
   mv_set DATA_STARTED 1
