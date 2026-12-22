@@ -859,11 +859,12 @@ function whiteoutOperation(file) {
 }
 
 async function scanTarFile(file) {
-  const details = await stat(file);
+  const handle = await open(file, "r");
+  const details = await handle.stat();
   if (!details.isFile() || details.size <= 0 || details.size > MAX_ARCHIVE_BYTES) {
+    await handle.close();
     throw new Error("Production image OCI archive violates its bounded size contract.");
   }
-  const handle = await open(file, "r");
   const entries = new Map();
   let offset = 0;
   let entryCount = 0;

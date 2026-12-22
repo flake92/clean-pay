@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstat, readFile, realpath, stat } from "node:fs/promises";
+import { lstat, open, realpath } from "node:fs/promises";
 import path from "node:path";
 import { types } from "node:util";
 
@@ -1722,12 +1722,13 @@ async function exactExternalFile(target, repositoryRoot, label) {
 }
 
 async function readBoundedBytes(target, maximumBytes) {
-  const before = await stat(target);
+  await using handle = await open(target, "r");
+  const before = await handle.stat();
   if (!before.isFile() || before.size <= 0 || before.size > maximumBytes) {
     fail("Journey attestation input exceeds its bounded file contract.");
   }
-  const bytes = await readFile(target);
-  const after = await stat(target);
+  const bytes = await handle.readFile();
+  const after = await handle.stat();
   if (bytes.byteLength !== before.size || after.size !== before.size || after.mtimeMs !== before.mtimeMs) {
     fail("Journey attestation input changed while being read.");
   }

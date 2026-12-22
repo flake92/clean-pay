@@ -2830,22 +2830,17 @@ async function readBoundedFileArtifact(target, maximumBytes) {
   if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 1) {
     throw new Error("Owned bounded file limit is invalid.");
   }
-  const before = await lstat(target, { bigint: true });
-  if (!before.isFile() || before.isSymbolicLink()
-    || before.size < 1n || before.size > BigInt(maximumBytes)) {
-    throw new Error("Owned bounded file is invalid.");
-  }
-  const flags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
+  const flags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0);
   const handle = await open(target, flags);
-  let opened;
+  let before;
   let afterHandle;
   let bytes;
   try {
-    opened = await handle.stat({ bigint: true });
-    if (!opened.isFile() || !sameProviderProofIdentity(before, opened)) {
-      throw new Error("Owned bounded file identity changed before it was read.");
+    before = await handle.stat({ bigint: true });
+    if (!before.isFile() || before.size < 1n || before.size > BigInt(maximumBytes)) {
+      throw new Error("Owned bounded file is invalid.");
     }
-    const declaredBytes = Number(opened.size);
+    const declaredBytes = Number(before.size);
     const buffer = Buffer.allocUnsafe(declaredBytes + 1);
     let offset = 0;
     while (offset < buffer.byteLength) {

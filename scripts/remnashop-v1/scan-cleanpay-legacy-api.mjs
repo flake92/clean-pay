@@ -222,9 +222,10 @@ async function sourceTree(dir, base, out=[]){
     const p=path.join(dir,entry.name);
     if(entry.isDirectory())await sourceTree(p,base,out);
     else if(entry.isFile()&&/\.(?:ts|tsx)$/u.test(entry.name)&&!/\.d\.ts$/u.test(entry.name)){
-      const meta=await fs.stat(p);
+      await using handle=await fs.open(p);
+      const meta=await handle.stat();
       if(meta.size>2_000_000||out.length>=10_000)throw new RangeError('Static source cap exceeded');
-      out.push({filename:path.relative(base,p).split(path.sep).join('/'),code:await fs.readFile(p,'utf8')});
+      out.push({filename:path.relative(base,p).split(path.sep).join('/'),code:await handle.readFile('utf8')});
     }
   }
   return out.sort((a,b)=>compare(a.filename,b.filename));

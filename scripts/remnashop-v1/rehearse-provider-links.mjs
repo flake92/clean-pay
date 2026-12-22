@@ -1,4 +1,4 @@
-import { readFile, stat } from 'node:fs/promises';
+import { open } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import pg from 'pg';
 import { mapProviderPayments } from './map-provider-payments.mjs';
@@ -61,9 +61,10 @@ async function main() {
   let evidence;
   try {
     const input = process.argv[3];
-    const metadata = await stat(input);
+    await using handle = await open(input);
+    const metadata = await handle.stat();
     if (!metadata.isFile() || metadata.size > MAX_FILE) throw new Error();
-    const raw = await readFile(input);
+    const raw = await handle.readFile();
     if (raw.length > MAX_FILE) throw new Error();
     evidence = JSON.parse(raw.toString('utf8'));
     if (!Array.isArray(evidence) || evidence.length > LIMIT) throw new Error();
