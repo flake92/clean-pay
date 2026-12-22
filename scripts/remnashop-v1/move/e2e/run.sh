@@ -154,9 +154,10 @@ docker exec remnawave-db psql -Xq -U postgres -d postgres -c 'CREATE TABLE left_
 echo 1 | ./menu.sh restore-help | sed -n 's/^     \(docker exec.*\)$/\1/p' | grep -E 'remnashop-db|remnawave-db' >"$work/restore.sh"
 [[ $(wc -l <"$work/restore.sh") == 4 ]]
 bash -e "$work/restore.sh"
+# Sorted: PostgreSQL dumps tables of a restored database in another order.
 same() { # container, user, database, dump, pg_dump and pg_restore options
-  diff <(docker exec -i "$1" pg_restore -f - "${@:5}" <"$4" | grep -vE '^.(un)?restrict|^--') \
-    <(docker exec "$1" pg_dump -U "$2" -d "$3" "${@:5}" | grep -vE '^.(un)?restrict|^--')
+  diff <(docker exec -i "$1" pg_restore -f - "${@:5}" <"$4" | grep -vE '^.(un)?restrict|^--' | LC_ALL=C sort) \
+    <(docker exec "$1" pg_dump -U "$2" -d "$3" "${@:5}" | grep -vE '^.(un)?restrict|^--' | LC_ALL=C sort)
 }
 copy=$(echo "$work"/menu-backups/*_rehearsal)
 same remnashop-db remnashop remnashop_v1 "$copy/remnashop-v1.dump" --data-only
