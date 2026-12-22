@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -509,6 +509,7 @@ describe("operator menu", () => {
           stubs,
           shellFunctionFrom(menu, "rev_num"),
           shellFunctionFrom(menu, "cp_check_remnashop_floor"),
+          "rs_v1() { return 1; }",
           'cp_version_at() { printf "0.5.0"; }',
           'git() { printf "repository_minimum_revision=0060\\n"; }',
           "container_exists() { return 0; }",
@@ -596,5 +597,91 @@ describe("operator menu", () => {
     expectBefore(body, "backup_create before-bulk-email", 'rs_env_set "$env" BULK_EMAIL_ENABLED true');
     expect(body).toContain("ask_secret");
     expect(body).toContain("rs_wait_healthy");
+  });
+
+  describe.skipIf(!posixShell)("after the move to RemnaShop 1.2", () => {
+    /** The real menu against a docker that records its calls. */
+    function stand(mode: "v1" | "", { panel = "3.4.11", failing = "" } = {}) {
+      const root = mkdtempSync(join(tmpdir(), "cp-menu-v1-"));
+      for (const dir of ["bin", "deploy/prod", "old", "new", "backups"]) mkdirSync(join(root, dir), { recursive: true });
+      writeFileSync(join(root, "deploy/prod/.env"),
+        `CLEAN_PAY_REMNASHOP_API=${mode}\nREMNASHOP_ENV_FILE=${root}/old/.env\n`, { mode: 0o600 });
+      writeFileSync(join(root, "deploy/prod/menu.env"), `BACKUP_DIR=${root}/backups\n`);
+      writeFileSync(join(root, "old/.env"), "OLD=1\n");
+      writeFileSync(join(root, "old/docker-compose.yml"), "services: {}\n");
+      writeFileSync(join(root, "new/.env"), "DATABASE_NAME=shop_new\nAPP_CRYPT_KEY=x\n");
+      writeFileSync(join(root, "new/docker-compose.yml"), "services: {}\n");
+      writeFileSync(join(root, "bin/docker"), `#!/bin/bash
+echo "$*" | tr '\n' ' ' >> "${root}/calls"; echo >> "${root}/calls"
+[[ -n "${failing}" && "$*" == *"${failing}"* ]] && exit 1
+case "$*" in
+  *working_dir*remnashop) echo "${root}/new" ;;
+  *State.Running*) echo true ;;
+  *package.json*) echo ${panel} ;;
+  *pg_restore*--list*) cat >/dev/null; echo "1; TABLE" ;;
+  *pg_dump*|*tar*) echo "data of: $*" ;;
+  *database_size*) echo 1048576 ;;
+esac
+exit 0
+`, { mode: 0o755 });
+      const run = (...args: string[]) => spawnSync("bash", ["menu.sh", ...args], {
+        encoding: "utf8", input: "1\n",
+        env: { ...process.env, NO_COLOR: "1", CLEAN_PAY_MENU_ROOT: root, PATH: `${join(root, "bin")}:${process.env.PATH}` },
+      });
+      const backup = () => join(root, "backups", readdirSync(join(root, "backups")).find((name) => name.startsWith("20"))!);
+      return { root, run, backup, calls: () => readFileSync(join(root, "calls"), "utf8") };
+    }
+
+    it("backs up the new shop's database and settings next to the old ones", () => {
+      const { root, run, backup } = stand("v1");
+      try {
+        const result = run("backup", "test");
+        expect(result.status, result.stdout + result.stderr).toBe(0);
+        expect(readFileSync(join(backup(), "remnashop-v1.dump"), "utf8")).toMatch(/sh shop_new\s*$/u);
+        expect(readFileSync(join(backup(), "remnashop.dump"), "utf8")).not.toContain("shop_new");
+        expect(readdirSync(join(backup(), "config/remnashop-v1")).sort()).toEqual([".env", "docker-compose.yml"]);
+        expect(readFileSync(join(backup(), "SHA256SUMS"), "utf8")).toContain("remnashop-v1.dump");
+
+        const restore = run("restore-help");
+        expect(restore.status, restore.stdout + restore.stderr).toBe(0);
+        expect(restore.stdout).toContain("DROP DATABASE IF EXISTS shop_new WITH (FORCE)");
+        expect(restore.stdout).toContain(`cd ${root}/new && docker compose up -d --no-deps remnashop `);
+        // Starting the fork over the new shop is never part of a restore.
+        expect(restore.stdout).not.toContain(`cd ${root}/old`);
+      } finally { rmSync(root, { recursive: true, force: true }); }
+    }, shellIntegrationTimeout);
+
+    it("does not call a backup complete without the new shop's database or key", () => {
+      for (const failing of ["sh shop_new", "key"]) {
+        const { root, run } = stand("v1", { failing });
+        try {
+          if (failing === "key") rmSync(join(root, "new/.env"));
+          expect(run("backup", "test").status).not.toBe(0);
+          expect(readdirSync(join(root, "backups")).some((name) => name.endsWith(".FAILED"))).toBe(true);
+        } finally { rmSync(root, { recursive: true, force: true }); }
+      }
+    }, shellIntegrationTimeout);
+
+    it("refuses the fork's actions before touching anything", () => {
+      const { root, run, calls } = stand("v1");
+      try {
+        for (const action of ["remnashop-update", "remnashop-install", "remnashop-link", "remnashop-bulk-email"]) {
+          const result = run(action);
+          expect(result.status, action).not.toBe(0);
+          expect(result.stderr, action).toContain("запустил бы старый магазин поверх нового");
+        }
+        expect(calls()).not.toMatch(/^(?:compose|stop|run|exec)\b/mu);
+      } finally { rmSync(root, { recursive: true, force: true }); }
+    }, shellIntegrationTimeout);
+
+    it("asks each shop for its own panel branch", () => {
+      for (const [mode, panel, ok] of [["", "2.8.1", true], ["", "3.4.11", false], ["v1", "3.4.11", true], ["v1", "2.8.1", false]] as const) {
+        const { root, run } = stand(mode, { panel });
+        try {
+          const version = run("status").stdout.split("\n").find((line) => line.includes("Версия панели"));
+          expect(version?.includes("нужна"), `${mode} ${panel}: ${version}`).toBe(!ok);
+        } finally { rmSync(root, { recursive: true, force: true }); }
+      }
+    }, shellIntegrationTimeout);
   });
 });

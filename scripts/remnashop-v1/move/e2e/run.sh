@@ -77,7 +77,7 @@ original() { docker exec remnashop-db pg_dump -U remnashop -d remnashop | grep -
 
 say "The move, step by step as in the instructions"
 cp "$stock/docker-compose.prod.external.yml" "$work/v1/docker-compose.yml"
-sed -i "s|image: ghcr.io/remnashop/remnashop:latest\$|image: $image|" "$work/v1/docker-compose.yml"
+sed -i "s|image: ghcr.io/remnashop/remnashop:latest\$|image: $image|; s|:latest-telegram\$|:v1.2.1-telegram|" "$work/v1/docker-compose.yml"
 # Taken from the instructions themselves, so that they stay correct.
 # shellcheck disable=SC2016 # Markdown fences, not a command substitution.
 sed -n '/^   ```yaml$/,/^   ```$/p' "$root/docs/remnashop-1.2-move.ru.md" | sed '1d;$d;s/^   //' >"$work/v1/docker-compose.override.yml"
@@ -141,6 +141,24 @@ node "$here/journey.mjs"
 say "The original database is untouched"
 [[ $(original) == "$before" ]]
 echo "ok   same content as before the move"
+
+say "A backup from the menu brings the new shop and the panel back"
+docker stop remnashop remnashop-worker remnashop-scheduler remnawave >/dev/null
+mkdir -p "$work/menu-backups"; printf 'BACKUP_DIR=%s\n' "$work/menu-backups" >deploy/prod/menu.env
+content() {
+  { docker exec remnashop-db pg_dump -U remnashop -d remnashop_v1; docker exec remnawave-db pg_dump -U postgres -d postgres; } \
+    | grep -vE '^.(un)?restrict' | sha256sum
+}
+saved=$(content)
+./menu.sh backup rehearsal
+docker exec remnashop-db psql -Xq -U remnashop -d remnashop_v1 -c 'CREATE TABLE left_over (id int)'
+docker exec remnawave-db psql -Xq -U postgres -d postgres -c 'CREATE TABLE left_over (id int)'
+# The commands the menu prints are run as printed.
+echo 1 | ./menu.sh restore-help | sed -n 's/^     \(docker exec.*\)$/\1/p' | grep -E 'remnashop-db|remnawave-db' >"$work/restore.sh"
+[[ $(wc -l <"$work/restore.sh") == 4 ]]
+bash -e "$work/restore.sh"
+[[ $(content) == "$saved" && $(original) == "$before" ]]
+echo "ok   both databases are as they were in the backup"
 
 say "Back to the old shop, step by step as in the instructions"
 # The new shop's bot stayed off here: take the bot over for it, or the old shop would never have lost it.
