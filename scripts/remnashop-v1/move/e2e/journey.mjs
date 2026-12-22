@@ -48,7 +48,7 @@ async function customer(email) {
   const overview = () => ask("/auth/v1/session/overview", {});
   const buy = async (selection) => {
     const quote = await ask("/auth/v1/session/checkout/quote", selection);
-    const order = await ask("/auth/v1/session/checkout", { operation_id: crypto.randomUUID(), selection, expected_price: quote.final_price, customer_email: email }, 201);
+    const order = await ask("/auth/v1/session/checkout", { operation_id: crypto.randomUUID(), selection, expected_price: quote.final_price, customer_email: null }, 201);
     const paid = await edge(`/pay?id=${new URL(order.payment_url).searchParams.get("orderId")}`);
     assert.equal(paid.webhook, 200);
     await until("payment", async () => (await ask("/auth/v1/session/transactions/status", { transaction_id: order.order_id })).status === "PAID");
