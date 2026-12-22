@@ -29,7 +29,7 @@ curl -fsSL https://raw.githubusercontent.com/remnawave/backend/2.8.1/.env.sample
 sed -i "s/^JWT_AUTH_SECRET=.*/JWT_AUTH_SECRET=$(secret)$(secret)/; s/^JWT_API_TOKENS_SECRET=.*/JWT_API_TOKENS_SECRET=$(secret)$(secret)/; s/^SUB_PUBLIC_DOMAIN=.*/SUB_PUBLIC_DOMAIN=subscription.ci.clean-pay.dev/
   s/^PANEL_DOMAIN=.*/PANEL_DOMAIN=panel.ci.clean-pay.dev/; s/^WEBHOOK_ENABLED=.*/WEBHOOK_ENABLED=true/
   s|^WEBHOOK_URL=.*|WEBHOOK_URL=https://shop.ci.clean-pay.dev/api/v1/remnawave|; s/^WEBHOOK_SECRET_HEADER=.*/WEBHOOK_SECRET_HEADER=$webhook_secret/" "$work/panel.env"
-echo "NODE_EXTRA_CA_CERTS=/edge/tls.crt" >>"$work/panel.env"
+printf '\nNODE_EXTRA_CA_CERTS=/edge/tls.crt\n' >>"$work/panel.env"
 panel "$panel_2" up -d --wait --quiet-pull
 PANEL_TOKEN=$(node "$here/panel.mjs" setup); export PANEL_TOKEN
 
@@ -143,7 +143,7 @@ say "The original database is untouched"
 echo "ok   same content as before the move"
 
 say "A backup from the menu brings the new shop and the panel back"
-docker stop remnashop remnashop-worker remnashop-scheduler remnawave >/dev/null
+docker stop remnashop-worker remnashop-scheduler remnawave >/dev/null
 mkdir -p "$work/menu-backups"; printf 'BACKUP_DIR=%s\n' "$work/menu-backups" >deploy/prod/menu.env
 content() {
   { docker exec remnashop-db pg_dump -U remnashop -d remnashop_v1; docker exec remnawave-db pg_dump -U postgres -d postgres; } \
@@ -151,6 +151,8 @@ content() {
 }
 saved=$(content)
 ./menu.sh backup rehearsal
+tar -tzf "$work"/menu-backups/*_rehearsal/remnashop-v1-media.tar.gz >/dev/null
+docker stop remnashop >/dev/null
 docker exec remnashop-db psql -Xq -U remnashop -d remnashop_v1 -c 'CREATE TABLE left_over (id int)'
 docker exec remnawave-db psql -Xq -U postgres -d postgres -c 'CREATE TABLE left_over (id int)'
 # The commands the menu prints are run as printed.
