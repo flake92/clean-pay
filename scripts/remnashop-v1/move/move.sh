@@ -68,10 +68,35 @@ case "${1:-}" in
       || fail "the result is incomplete; do not start the new shop. The original is unchanged"
     say "Moved. Start RemnaShop 1.2, then CleanPay with CLEAN_PAY_REMNASHOP_API=v1."
     ;;
+  owner)
+    # The first to register owns the shop, so the public address stays closed and this asks from inside.
+    stack=${MOVE_STACK_DIR:?set MOVE_STACK_DIR to the RemnaShop 1.2 compose directory}
+    read -rp "Owner login: " login
+    read -rsp "Password (hidden): " password; echo
+    read -rsp "Password again: " again; echo
+    [[ $password == "$again" ]] || fail "the passwords differ; nothing was changed"
+    printf '%s\n%s\n' "$login" "$password" | (cd "$stack" && docker compose exec -T remnashop python -c '
+import http.client, json, os, sys
+login, password = sys.stdin.read().split("\n")[:2]
+connection = http.client.HTTPConnection("127.0.0.1", int(os.environ.get("APP_PORT", "5000")), timeout=20)
+connection.request("POST", "/api/v1/auth/bootstrap", json.dumps({"login": login, "password": password}), {"Content-Type": "application/json"})
+response = connection.getresponse()
+body = json.loads(response.read() or b"{}")
+if response.status == 409:
+    sys.exit("the owner is already registered")
+if response.status != 201:
+    errors = body.get("errors") or body.get("detail") or body.get("message") or ""
+    if isinstance(errors, list):
+        errors = "; ".join(str(e.get("msg") or e.get("message") or "") for e in errors if isinstance(e, dict))
+    sys.exit(f"RemnaShop refused ({response.status}): {errors}")
+') || fail "the owner was not registered"
+    say "The owner is registered. Sign in to the dashboard with this login."
+    ;;
   accounts)
     # Read only. An e-mail known to CleanPay but not to the shop would open a new, empty account.
     clean_container=${CLEANPAY_DB_CONTAINER:?set CLEANPAY_DB_CONTAINER to the CleanPay PostgreSQL container}
-    clean_user=${CLEANPAY_DB_USER:-clean_pay}; clean_db=${CLEANPAY_DB_NAME:-clean_pay}
+    clean_user=${CLEANPAY_DB_USER:-$(docker exec "$clean_container" printenv POSTGRES_USER)} || fail "start the CleanPay PostgreSQL container first"
+    clean_db=${CLEANPAY_DB_NAME:-$(docker exec "$clean_container" printenv POSTGRES_DB)} || fail "start the CleanPay PostgreSQL container first"
     exists "$target_db" || fail "$target_db does not exist: run the move first"
     list=$(mktemp); trap 'rm -f "$list"' EXIT
     docker exec -i "$clean_container" psql -XAtq -v ON_ERROR_STOP=1 -U "$clean_user" -d "$clean_db" -c \
@@ -86,5 +111,5 @@ case "${1:-}" in
     [[ -z $found ]] || { printf '%s\n' "$found"; fail "set these e-mails in the RemnaShop dashboard before opening the cabinet"; }
     say "Every confirmed e-mail opens the same account."
     ;;
-  *) fail "usage: move.sh check | run | accounts" ;;
+  *) fail "usage: move.sh check | run | owner | accounts" ;;
 esac

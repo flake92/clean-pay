@@ -116,6 +116,11 @@ MOVE_DB_CONTAINER=remnashop-db MOVE_STACK_DIR="$work/v1" MOVE_BACKUP_DIR="$work/
 docker exec -i remnashop-db psql -Xq -v ON_ERROR_STOP=1 -U remnashop -d remnashop_v1 -c \
   "INSERT INTO email_settings (id, host, port, security, from_address, rate_per_minute) VALUES (1, 'edge', 2525, 'NONE', 'shop@example.test', 60)"
 (cd "$work/v1" && docker compose up -d --no-deps --wait --quiet-pull remnashop remnashop-worker remnashop-scheduler)
+owner_password="Aa1$(openssl rand -hex 16)"
+printf '%s\n' owner_ci "$owner_password" "$owner_password" | MOVE_STACK_DIR="$work/v1" "$move" owner
+if printf '%s\n' second_ci "$owner_password" "$owner_password" | MOVE_STACK_DIR="$work/v1" "$move" owner; then
+  echo "a second owner was registered" >&2; exit 1
+fi
 
 say "CleanPay through its own deploy.sh"
 cd "$root"
@@ -133,7 +138,7 @@ sudo sysctl -qw vm.overcommit_memory=1
 echo "127.0.0.1 pay.ci.clean-pay.dev" | sudo tee -a /etc/hosts >/dev/null
 CURL_CA_BUNDLE="$work/edge/tls.crt" ./deploy.sh up
 clean_db=$(docker ps --filter label=com.docker.compose.project=clean-pay-prod --filter label=com.docker.compose.service=postgres --format '{{.Names}}')
-CLEANPAY_DB_CONTAINER=$clean_db CLEANPAY_DB_USER=clean_pay_bootstrap MOVE_DB_CONTAINER=remnashop-db "$move" accounts
+CLEANPAY_DB_CONTAINER=$clean_db MOVE_DB_CONTAINER=remnashop-db "$move" accounts
 
 say "A customer's path"
 node "$here/journey.mjs"
