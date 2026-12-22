@@ -73,6 +73,8 @@ case "$command" in
     fi
     say "Upgrading $current to $panel_tag"
     grep -q '^APP_SECRET=.' "$dir/.env" || sed -i -e '/^APP_SECRET=$/d' -e 's/^JWT_AUTH_SECRET=/APP_SECRET=/' "$dir/.env"
+    # 3.x sends nodes a made-up TLS name; a gateway that routes by name then drops them. Keep what 2.x did.
+    grep -q '^SERVICE_SNI_VERIFICATION=' "$dir/.env" || printf '\nSERVICE_SNI_VERIFICATION=false\n' >>"$dir/.env"
     set_image remnawave/backend "$panel_tag"
     # --no-deps: Compose must not recreate the panel's database.
     compose up -d --no-deps "$service"
