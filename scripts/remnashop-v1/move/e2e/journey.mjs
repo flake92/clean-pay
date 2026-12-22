@@ -71,7 +71,7 @@ const failures = [];
 const part = (name, run) => run().catch((error) => { failures.push(name); console.log(`FAIL ${name}:`, error); });
 
 await part("anna", async () => {
-  const anna = await customer("anna@example.test");
+  const anna = await customer("anna@example.com");
   const [subscription] = (await anna.overview()).subscriptions;
   const before = await panelUser("shortanna");
   assert.equal(Date.parse(subscription.expire_at), Date.parse(before.expireAt));
@@ -94,7 +94,7 @@ await part("anna", async () => {
   assert.equal(renewed.id, before.id);
   step("a paid renewal keeps her 10% discount and adds one calendar month in the panel");
 
-  await anna.ask("/auth/v1/session/subscriptions/reissue", { subscription_id: subscription.id });
+  await anna.ask("/auth/v1/session/subscriptions/reissue", { subscription_id: subscription.id }, 204);
   const fresh = await until("new link", async () => {
     const url = await link(anna, subscription.id);
     return url !== before.subscriptionUrl && url;
@@ -105,7 +105,7 @@ await part("anna", async () => {
 });
 
 await part("boris", async () => {
-  const boris = await customer("boris@example.test");
+  const boris = await customer("boris@example.com");
   const [old] = (await boris.overview()).subscriptions;
   const limits = await panelUser("shortboris");
   await boris.buy(selection({ purchase_type: "CHANGE", subscription_id: old.id }));
@@ -118,9 +118,9 @@ await part("boris", async () => {
 });
 
 await part("gleb", async () => {
-  const gleb = await customer("gleb@example.test");
+  const gleb = await customer("gleb@example.com");
   assert.equal((await gleb.overview()).subscriptions.length, 0);
-  await gleb.ask("/auth/v1/session/promocode", { code: "GIFT-AAAA-BBBB-CCCC", subscription_id: null });
+  await gleb.ask("/auth/v1/session/promocode", { code: "GIFT-AAAA-BBBB-CCCC", subscription_id: null }, 204);
   const [gift] = await until("gift", async () => {
     const { subscriptions } = await gleb.overview();
     return subscriptions.length === 1 && subscriptions;

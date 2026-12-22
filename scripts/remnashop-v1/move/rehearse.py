@@ -7,11 +7,13 @@ pointing at a scratch PostgreSQL that holds a migrated, empty fork database:
 """
 
 import asyncio
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import asyncpg
+from pydantic import EmailStr, TypeAdapter, ValidationError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.cli.legacy.migrate import migrate, upgrade_legacy_schema
@@ -22,6 +24,15 @@ from app.core.enums import SubscriptionStatus
 HERE = Path(__file__).parent
 config = AppConfig.get()
 DB = config.database
+EMAIL = TypeAdapter(EmailStr)
+# The panel's own check: zod's e-mail pattern.
+PANEL_EMAIL = re.compile(r"(?!\.)(?!.*\.\.)[a-z0-9_'+\-.]*[a-z0-9_+-]@([a-z0-9][a-z0-9-]*\.)+[a-z]{2,}", re.IGNORECASE)
+ADDRESSES = (
+    "anna@example.com", "a.b+c@mail.example.co.uk", "o'neil_1-x@ya.ru", "иван@почта.рф", "a@xn--80a1acny.xn--p1ai",
+    "gleb@example.test", "a@shop.local", "a@localhost", "a@x.invalid", "a@b", "a..b@mail.ru", ".a@mail.ru", "a.@mail.ru",
+    "a@-mail.ru", "a@mail-.ru", "a@mail..ru", "a@mail.ru.", "a b@mail.ru", "a,b@mail.ru", "a@b@mail.ru", "a@mail.r", "a'@mail.ru", "a/b@mail.ru", "A.B@Mail.RU",
+    "a@mail.123", "a@1.2.3.4", "mail.ru", "x" * 64 + "@mail.ru", "x" * 65 + "@mail.ru",
+)
 
 
 async def connect(name: str) -> asyncpg.Connection:
@@ -79,10 +90,10 @@ async def refused(source: str, expected: str, **case: object) -> None:
 async def main(source: str) -> None:
     db = await move(source)
     users = {row["id"]: row for row in await db.fetch("SELECT * FROM users")}
-    assert users[2]["email"] == "anna@example.test" and users[2]["points"] == 15
-    assert users[3]["email_canonical"] == "boris@example.test" and users[3]["purchase_discount"] == 5
+    assert users[2]["email"] == "anna@example.com" and users[2]["points"] == 15
+    assert users[3]["email_canonical"] == "boris@example.com" and users[3]["purchase_discount"] == 5
     assert users[4]["email"] is None, "an unconfirmed address must not open a Telegram account"
-    assert users[5]["email"] == "gleb@example.test"
+    assert users[5]["email"] == "gleb@example.com"
     assert users[6]["is_blocked"]
     assert [users[n]["marketing_opt_out"] for n in (2, 3, 5)] == [False, True, False]
     credit = await db.fetchrow("SELECT paid, seconds FROM credit_segments WHERE subscription_id = 1")
@@ -93,6 +104,14 @@ async def main(source: str) -> None:
     assert code["is_active"] and code["reward_plan_id"] == 1 and code["reward_duration_days"] == 365
     kept = await db.fetchrow("SELECT gift_buyer_id, gift_anonymous FROM remnashop_fork_archive.promocodes WHERE id = 1")
     assert kept["gift_buyer_id"] == 2 and kept["gift_anonymous"]
+    # The bridge must judge an address as the shop's panel client and the panel do together.
+    for address in ADDRESSES:
+        try:
+            EMAIL.validate_python(address)
+            taken = PANEL_EMAIL.fullmatch(address) is not None
+        except ValidationError:
+            taken = False
+        assert await db.fetchval("SELECT remnashop_fork_archive.usable($1)", address) == taken, (address, taken)
     await db.close()
     print("ok   moved")
 
@@ -105,6 +124,7 @@ async def main(source: str) -> None:
     await refused(source, "open_order", extra="UPDATE transactions SET created_at = now() WHERE id = 4;")
     await refused(source, "owed_reward", extra="UPDATE referral_rewards SET state = 'MANUAL_REQUIRED', is_issued = false, issued_at = NULL;")
     await refused(source, "shared_mailbox: 2", extra="UPDATE users SET email = 'g.leb@gmail.com' WHERE id = 5; UPDATE users SET email = 'gleb+x@googlemail.com' WHERE id = 3;")
+    await refused(source, "unusable_email: 1", extra="UPDATE users SET email = 'gleb@shop.local' WHERE id = 5;")
     await refused(source, "gift_without_plan", extra="UPDATE promocodes SET plan_snapshot = plan_snapshot || '{\"id\": 99}' WHERE id = 1;")
     await refused(source, "no_sign_in", extra="UPDATE users SET email = NULL, is_email_verified = false WHERE id = 3;")
     await refused(source, "live_subscription_lost", index=panel(without="shortboris"))

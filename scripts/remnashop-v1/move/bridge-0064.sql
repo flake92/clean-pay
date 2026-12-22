@@ -44,6 +44,15 @@ CREATE FUNCTION remnashop_fork_archive.mailbox(address text) RETURNS text LANGUA
         FROM (SELECT lower(btrim(address)) AS a) x) y
 $$;
 
+-- Whether a new panel user can be opened under the address: 1.2 always sends it along, and its
+-- panel client refuses special-use domains, the panel itself anything but plain Latin addresses.
+-- Such a customer would pay and get no subscription.
+CREATE FUNCTION remnashop_fork_archive.usable(address text) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+  SELECT a ~ '^[a-z0-9_''+-]+(\.[a-z0-9_''+-]+)*@([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$' AND a !~ '''@'
+    AND a !~ '\.(arpa|invalid|local|localhost|onion|test)$'
+  FROM (SELECT lower(btrim(address)) AS a) x
+$$;
+
 -- 2. Everything the stock transfer would lose, misread or turn into money.
 CREATE TABLE remnashop_fork_archive.findings (code text NOT NULL, ref text NOT NULL, user_id integer, detail text NOT NULL);
 
@@ -66,6 +75,10 @@ SELECT 'shared_mailbox', 'user ' || u.id, u.id, 'same mailbox as another account
 FROM (SELECT id, count(*) OVER (PARTITION BY remnashop_fork_archive.mailbox(email)) AS n
       FROM users WHERE email IS NOT NULL AND merged_into_user_id IS NULL
         AND NOT (telegram_id IS NOT NULL AND NOT is_email_verified)) u WHERE n > 1
+UNION ALL
+SELECT 'unusable_email', 'user ' || id, id, 'the panel refuses this address: a paid subscription could not be opened'
+FROM users WHERE email IS NOT NULL AND merged_into_user_id IS NULL
+  AND NOT (telegram_id IS NOT NULL AND NOT is_email_verified) AND NOT remnashop_fork_archive.usable(email)
 UNION ALL
 SELECT 'gift_without_plan', 'promocode ' || p.id, p.gift_buyer_id, 'the gifted plan no longer exists'
 FROM promocodes p WHERE p.gift_payment_id IS NOT NULL AND p.is_active AND coalesce(p.expires_at > now(), true)
