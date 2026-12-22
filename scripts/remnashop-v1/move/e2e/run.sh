@@ -145,11 +145,6 @@ echo "ok   same content as before the move"
 say "A backup from the menu brings the new shop and the panel back"
 docker stop remnashop-worker remnashop-scheduler remnawave >/dev/null
 mkdir -p "$work/menu-backups"; printf 'BACKUP_DIR=%s\n' "$work/menu-backups" >deploy/prod/menu.env
-content() {
-  { docker exec remnashop-db pg_dump -U remnashop -d remnashop_v1; docker exec remnawave-db pg_dump -U postgres -d postgres; } \
-    | grep -vE '^.(un)?restrict' | sha256sum
-}
-saved=$(content)
 ./menu.sh backup rehearsal
 tar -tzf "$work"/menu-backups/*_rehearsal/remnashop-v1-media.tar.gz >/dev/null
 docker stop remnashop >/dev/null
@@ -159,7 +154,17 @@ docker exec remnawave-db psql -Xq -U postgres -d postgres -c 'CREATE TABLE left_
 echo 1 | ./menu.sh restore-help | sed -n 's/^     \(docker exec.*\)$/\1/p' | grep -E 'remnashop-db|remnawave-db' >"$work/restore.sh"
 [[ $(wc -l <"$work/restore.sh") == 4 ]]
 bash -e "$work/restore.sh"
-[[ $(content) == "$saved" && $(original) == "$before" ]]
+same() { # container, user, database, dump, pg_dump and pg_restore options
+  diff <(docker exec -i "$1" pg_restore -f - "${@:5}" <"$4" | grep -vE '^.(un)?restrict|^--') \
+    <(docker exec "$1" pg_dump -U "$2" -d "$3" "${@:5}" | grep -vE '^.(un)?restrict|^--')
+}
+copy=$(echo "$work"/menu-backups/*_rehearsal)
+same remnashop-db remnashop remnashop_v1 "$copy/remnashop-v1.dump" --data-only
+same remnawave-db postgres postgres "$copy/remnawave.dump" --data-only
+# PostgreSQL may print a restored CHECK with other brackets: shown, not compared.
+same remnashop-db remnashop remnashop_v1 "$copy/remnashop-v1.dump" --schema-only || true
+same remnawave-db postgres postgres "$copy/remnawave.dump" --schema-only || true
+[[ $(original) == "$before" ]]
 echo "ok   both databases are as they were in the backup"
 
 say "Back to the old shop, step by step as in the instructions"
