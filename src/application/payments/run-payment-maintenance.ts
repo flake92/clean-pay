@@ -247,6 +247,16 @@ export async function runPaymentMaintenance(
   return { ...payments, history, backlog };
 }
 
+/** The answer of a batch that had nothing to do. */
+export function idleMaintenanceResult(): Awaited<ReturnType<typeof runPaymentMaintenance>> {
+  return {
+    claimed: 0, succeeded: 0, inProgress: 0, unknown: 0, manualRequired: 0,
+    retryReady: 0, failed: 0, manualRequiredOperationIds: [],
+    history: { attempted: 0, applied: 0, completed: 0, failed: 0, deferred: 0 },
+    backlog: emptyBacklog,
+  };
+}
+
 export function paymentMaintenanceBatchIsHealthy(
   result: Awaited<ReturnType<typeof runPaymentMaintenance>>,
 ) {

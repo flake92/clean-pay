@@ -38,7 +38,8 @@ const normalizePath = (path) => path.replace(/\{[^/{}]+\}/g, '{}');
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 export function auditOpenApi(document) {
-  if (!object(document) || !/^3\./.test(document.openapi ?? '') || !object(document.paths)) {
+  if (!object(document) || !/^3\./.test(document.openapi ?? '') || !object(document.paths)
+    || Object.keys(document.paths).length === 0) {
     throw new Error('Expected an OpenAPI 3 document with paths');
   }
   const candidates = new Map();

@@ -1,5 +1,7 @@
+import { remnashopV1Enabled } from "./remnashop-v1-mode";
+
 export function nativeMarketingUnsubscribeEnabled(env: Readonly<Record<string, string | undefined>>) {
-  return env.NODE_ENV !== "production" && env.CLEAN_PAY_V1_MARKETING_UNSUBSCRIBE === "true";
+  return remnashopV1Enabled(env) || env.NODE_ENV !== "production" && env.CLEAN_PAY_V1_MARKETING_UNSUBSCRIBE === "true";
 }
 
 const nativeMarketingCapability = /^[1-9]\d{0,18}\.[A-Za-z0-9_-]{43}$/u;

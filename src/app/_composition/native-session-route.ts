@@ -60,3 +60,8 @@ export const checkoutStore: CheckoutStore = {
   write: async (key, value, seconds) => { await redisCommand(["SET", key, value, "EX", seconds]); },
   remove: async (key) => { await redisCommand(["DEL", key]); },
 };
+
+export function nativeChangeReply(result: { kind: "done" | "session_ended" } | { kind: "refused"; code: string }) {
+  if (result.kind === "refused") return nativeReply(409, { code: result.code });
+  return nativeReply(result.kind === "done" ? 204 : 401);
+}

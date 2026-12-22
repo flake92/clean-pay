@@ -4,6 +4,7 @@ import { auditOpenApi, required } from './check-openapi.mjs';
 
 test('OpenAPI gate detects missing old operations and exact method differences', () => {
   assert.throws(() => auditOpenApi({ paths: {} }), /OpenAPI 3/);
+  assert.throws(() => auditOpenApi({ openapi: '3.1.0', paths: {} }), /with paths/);
   const path = '/api/v1/public/subscription/devices/{device_id}';
   const paths = { [path]: { get: { responses: {} } } };
   const incomplete = auditOpenApi({ openapi: '3.1.0', paths });

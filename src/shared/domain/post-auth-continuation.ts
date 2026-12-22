@@ -17,6 +17,7 @@ const postAuthPagePaths = new Set([
   "/payment",
   "/payment/fail",
   "/payment/pending",
+  "/payment/result",
   "/payment/success",
   "/profile",
   "/referral",

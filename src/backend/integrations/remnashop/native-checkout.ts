@@ -37,7 +37,7 @@ export const checkoutOrder = z.object({
 }).strict();
 export type CheckoutOrder = z.infer<typeof checkoutOrder>;
 
-export type NativeSend = (path: string, init: { method: "GET" | "POST"; body?: object; timeoutMs: number }) => Promise<Response>;
+export type NativeSend = (path: string, init: { method: "GET" | "POST" | "DELETE"; body?: object; timeoutMs: number }) => Promise<Response>;
 export type CheckoutStore = {
   /** false: the key is already taken. */
   reserve(key: string, value: string, seconds: number): Promise<boolean>;
@@ -192,7 +192,8 @@ export async function createCheckout(
       return { kind: free ? "check_subscriptions" : "unavailable" };
     }
     if (response.status !== 201) {
-      const kind = await refusal(response);
+      // Our own fields are already checked, so a 422 is about the receipt address.
+      const kind = response.status === 422 && order.customer_email ? "email_required" : await refusal(response);
       if (kind === "unavailable") return { kind: free ? "check_subscriptions" : kind };
       keepLock = false;
       return { kind };

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { getEnv } from "@/app/_composition/platform-runtime";
 import { setReferralAttributionCookie } from "@/app/_composition/referral-runtime";
+import { remnashopV1Enabled } from "@/shared/edge/remnashop-v1-mode";
 import { normalizeReferralCode } from "@/shared/domain/referrals";
 
 const registrationDestination = "/register?redirect_to=%2Ftariffs";
@@ -19,7 +20,7 @@ export async function GET(
   }
 
   const response = NextResponse.redirect(
-    new URL(registrationDestination, getEnv().publicAppUrl),
+    new URL(remnashopV1Enabled(process.env) ? "/login" : registrationDestination, getEnv().publicAppUrl),
     303,
   );
   response.headers.set("cache-control", "no-store");

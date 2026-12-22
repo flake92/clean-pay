@@ -212,6 +212,16 @@ function runRuntimeStdinValidator(overrides: EnvOverride = {}) {
 }
 
 describe("production env validator", () => {
+  it("accepts the RemnaShop 1.2 switch only when it is complete", () => {
+    const v1 = { ...validEnv, CLEAN_PAY_REMNASHOP_API: "v1", CLEAN_PAY_V1_API_ORIGIN: "https://shop.vpn-service.net",
+      CLEAN_PAY_V1_PROXY_SECRET: "Zq7Lm2Xw9Rt4Bn6Vc1Kp8Hd3" };
+    expect(() => validateProductionEnvironment(v1)).not.toThrow();
+    expect(() => validateProductionEnvironment({ ...v1, CLEAN_PAY_REMNASHOP_API: "v2" })).toThrow('must be "v1" or empty');
+    expect(() => validateProductionEnvironment({ ...v1, CLEAN_PAY_V1_API_ORIGIN: "" })).toThrow("CLEAN_PAY_V1_API_ORIGIN");
+    expect(() => validateProductionEnvironment({ ...v1, CLEAN_PAY_V1_PROXY_SECRET: "short" })).toThrow("CLEAN_PAY_V1_PROXY_SECRET");
+    expect(() => validateProductionEnvironment({ ...v1, CLEAN_PAY_V1_PROXY_SECRET: validEnv.WEB_JWT_SECRET })).toThrow();
+  });
+
   it("validates public alias origins and binds them to the image that baked them", () => {
     const primary = validEnv.NEXT_PUBLIC_APP_URL!;
     const aliases = "https://pay-b.clean-pay.dev,https://pay-a.clean-pay.dev";

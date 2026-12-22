@@ -17,6 +17,7 @@ import {
   nativeSessionCookie,
   nativeSessionCookieOptions,
   nativeCabinetReadSessionEnabled,
+  remnashopV1Enabled,
   readNativeCabinetCookies,
 } from "@/app/_composition/remnashop-v1-runtime";
 
@@ -71,6 +72,10 @@ export async function POST(request: Request) {
     });
     if (verify.status !== 200) {
       await cancelUpstreamResponseBody(verify);
+      // A mistyped digit must not cost the customer the whole letter. RemnaShop
+      // itself counts the tries and expires the code.
+      if (remnashopV1Enabled(process.env) && [400, 401].includes(verify.status)
+        && await redisCommand(["SET", key, raw, "NX", "EX", 600]) === "OK") return reply(422);
       return reply([401, 403, 409].includes(verify.status) ? 401 : 502, true);
     }
     const cookies = readNativeCabinetCookies(verify.headers);

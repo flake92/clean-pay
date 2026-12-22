@@ -1,4 +1,4 @@
-import { paymentMaintenanceBatchIsHealthy, runPaymentMaintenance } from "@/application/payments/run-payment-maintenance";
+import { idleMaintenanceResult, paymentMaintenanceBatchIsHealthy, runPaymentMaintenance } from "@/application/payments/run-payment-maintenance";
 import {
   getEnv,
   ServiceError,
@@ -8,6 +8,7 @@ import {
   logTechnicalError,
 } from "@/app/_composition/platform-runtime";
 import { productionPaymentMaintenanceRunner } from "@/app/_composition/payment-operations-runtime";
+import { remnashopV1Enabled } from "@/shared/edge/remnashop-v1-mode";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
@@ -32,6 +33,11 @@ export async function POST(request: Request) {
     }
 
     assertInternalSecret(request, config.secret);
+    if (remnashopV1Enabled(process.env)) {
+      // RemnaShop 1.2 settles its own orders. CleanPay's unfinished operations
+      // belong to the fork: they wait untouched for a rollback.
+      return NextResponse.json(idleMaintenanceResult(), { headers: { "cache-control": "no-store" } });
+    }
     const result = await runPaymentMaintenance(productionPaymentMaintenanceRunner, {
       paymentLimit: config.batchSize,
       deadlineMs: 12_000,

@@ -483,6 +483,19 @@ function validateEnv(env: AppEnv, environment: EnvironmentSource) {
     }
   }
 
+  const remnashopApiMode = optional("CLEAN_PAY_REMNASHOP_API", environment);
+  if (remnashopApiMode && remnashopApiMode !== "v1") {
+    // A typo must not silently bring the fork API back.
+    throw new Error('CLEAN_PAY_REMNASHOP_API must be "v1" or empty');
+  }
+  if (remnashopApiMode && !isBuildPhase) {
+    const origin = new URL(required("CLEAN_PAY_V1_API_ORIGIN", environment));
+    if (origin.protocol !== "https:" || origin.href !== origin.origin + "/") {
+      throw new Error("CLEAN_PAY_V1_API_ORIGIN must be an https origin without a path");
+    }
+    required("CLEAN_PAY_V1_PROXY_SECRET", environment);
+  }
+
   if (env.cookieSameSite === "none" && !env.cookieSecure) {
     throw new Error('COOKIE_SECURE must be "true" when COOKIE_SAMESITE="none"');
   }

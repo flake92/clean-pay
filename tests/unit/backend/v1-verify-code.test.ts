@@ -109,3 +109,14 @@ it("does not consume a challenge when rate limited", async () => {
   expect(fetchMock).not.toHaveBeenCalled();
   expect(redisCommand).not.toHaveBeenCalled();
 });
+
+it("gives a mistyped code another try in v1 mode, but never a used one", async () => {
+  vi.stubEnv("CLEAN_PAY_REMNASHOP_API", "v1");
+  vi.stubEnv("CLEAN_PAY_V1_PROXY_SECRET", "p".repeat(32));
+  fetchMock.mockResolvedValueOnce(Response.json({ code: "CODE_INVALID" }, { status: 401 }));
+  vi.mocked(redisCommand).mockResolvedValueOnce(stored).mockResolvedValueOnce("OK");
+  const response = await post();
+  expect(response.status).toBe(422);
+  expect(response.headers.getSetCookie()).toEqual([]);
+  expect(redisCommand).toHaveBeenNthCalledWith(2, ["SET", key, stored, "NX", "EX", 600]);
+});

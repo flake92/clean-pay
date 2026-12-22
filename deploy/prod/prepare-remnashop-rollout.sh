@@ -46,6 +46,39 @@ env_value() {
   fi
 }
 
+# Stock RemnaShop 1.2+ has neither the fork schema nor its rollout gate: ask the
+# running service for the one contract the cabinet starts from.
+if [ "$(env_value CLEAN_PAY_REMNASHOP_API)" = "v1" ]; then
+  api_container=$(env_value REMNASHOP_API_CONTAINER remnashop)
+  running=$(docker inspect "$api_container" --format '{{.State.Running}}' 2>/dev/null) || running=""
+  [ "$running" = "true" ] || fail "контейнер $api_container не запущен" "запустите RemnaShop 1.2 и посмотрите журнал: docker logs $api_container."
+  v1_status=$(
+    env_value CLEAN_PAY_V1_PROXY_SECRET | docker exec -i "$api_container" python -c '
+import http.client, json, os, sys
+secret = sys.stdin.read().strip()
+if secret != os.environ.get("CABINET_PROXY_SECRET", ""):
+    print("secret")
+    raise SystemExit
+if not os.environ.get("CABINET_DOMAIN"):
+    print("domain")
+    raise SystemExit
+connection = http.client.HTTPConnection("127.0.0.1", int(os.environ.get("APP_PORT", "5000")), timeout=5)
+connection.request("GET", "/api/v1/auth/methods")
+response = connection.getresponse()
+body = response.read()
+print("ok" if response.status == 200 and "telegram_deeplink" in json.loads(body) else response.status)
+' 2>/dev/null
+  ) || v1_status="unavailable"
+  case "$v1_status" in
+    ok) ;;
+    secret) fail "CLEAN_PAY_V1_PROXY_SECRET не совпадает с CABINET_PROXY_SECRET в RemnaShop" "запишите в оба файла одно и то же значение и перезапустите RemnaShop." ;;
+    domain) fail "в RemnaShop не задан CABINET_DOMAIN" "укажите домен Clean Pay без https:// и перезапустите RemnaShop." ;;
+    *) fail "RemnaShop не ответил как версия 1.2 (ответ: $v1_status)" "проверьте версию и журнал: docker logs $api_container." ;;
+  esac
+  info "совместимость с RemnaShop 1.2 подтверждена"
+  exit 0
+fi
+
 repository_minimum_revision=0063
 minimum_revision=$(env_value REMNASHOP_MINIMUM_ALEMBIC_REVISION "$repository_minimum_revision")
 case "$minimum_revision:$repository_minimum_revision" in
