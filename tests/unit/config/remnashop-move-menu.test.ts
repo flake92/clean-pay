@@ -67,6 +67,22 @@ describe("the move as a menu item", () => {
     expect(did(run(`${steps} run_action mv_run`, "да\n").stdout)).toEqual([]);
   });
 
+  it("hands the old shop's own settings over even when mail and the bot stay behind", () => {
+    const { root, run } = menu();
+    writeFileSync(path.join(root, "old/.env"), "BOT_SUPPORT_USERNAME=help_me\nBOT_TOKEN=1:x\n");
+    const result = run(`mv_v1_compose() { :; }; mv_wait_healthy() { :; }; mv_set OWNER 1; mv_set OWNER_LOGIN boss
+      timedatectl() { echo Europe/Moscow; }; db_query() { echo '{"menu": {"buttons": []}, "backup": {"enabled": true}}'; }
+      ask_value() { echo boss; }; ask_secret() { echo topsecret; }; ask_yes_no() { return 1; }
+      mv_script() { cat >"${root}/given"; }; mv_step_shop`);
+    expect(result.status, result.stderr).toBe(0);
+    const given = readFileSync(path.join(root, "given"), "utf8").split("\n");
+    expect(given.slice(0, 3)).toEqual(["boss", "topsecret", "shop"]);
+    expect(given).toEqual(expect.arrayContaining(["BOT_SUPPORT_USERNAME=help_me", "SHOP_TIMEZONE=Europe/Moscow",
+      'OLD_SHOP={"menu": {"buttons": []}, "backup": {"enabled": true}}']));
+    expect(result.stdout).toContain("без них клиентам нечем войти");
+    expect(result.stdout + result.stderr).not.toContain("topsecret");
+  });
+
   it("carries browser notifications, and moves on without them when that fails", () => {
     const { root, run } = menu();
     writeFileSync(path.join(root, "old/.env"), "WEB_PUSH_VAPID_PRIVATE_KEY=topsecret\nBOT_TOKEN=1:x\n");
@@ -240,7 +256,8 @@ describe("settings carried into the new shop", () => {
         const url = request.url!.replace("/api/v1", "");
         seen.push({ url, body: JSON.parse(raw || "null"), token: request.headers.authorization });
         response.statusCode = url === refuse ? 400 : 200;
-        response.end(JSON.stringify(url === "/auth/login" ? { access_token: "t" } : { message: "no" }));
+        response.end(JSON.stringify(url === "/auth/login" ? { access_token: "t" } : url === "/settings/locales" ? { active: ["ru", "en"] }
+          : url === "/dialogs/windows" ? { items: [{ key: "menu.main", buttons: shown }] } : { message: "no" }));
       });
     });
     await new Promise<void>(done => { server.listen(0, "127.0.0.1", done); });
@@ -252,6 +269,10 @@ describe("settings carried into the new shop", () => {
     server.close();
     return { seen, output, code };
   }
+  const connect = { id: 1, row: 6, column: 0, text_key: "btn-menu.connect", style: null, visibility_condition: "menu_connectable", link_type: "url", action_key: null,
+    target_window_key: null, url_value: "${subscription_url}", is_hidden: false, is_system: true, is_required: true };
+  // A label left by an earlier attempt is replaced, not doubled.
+  const shown = [connect, { ...connect, row: 7, text_key: "msg-dialog-custom-fork-1" }];
   const env = ["EMAIL_ENABLED=true", "EMAIL_HOST=smtp.example.com", "EMAIL_PORT=465", "EMAIL_USE_TLS=false", "EMAIL_USE_SSL=true",
     'EMAIL_PASSWORD="hidden=1"', "EMAIL_FROM_EMAIL=shop@example.com", "BULK_EMAIL_ENABLED=false", "BULK_EMAIL_HOST=bulk", "BOT_TOKEN=1:hidden",
     "TURNSTILE_SITE_KEY=site", "TURNSTILE_SECRET_KEY=hidden2"];
@@ -263,6 +284,48 @@ describe("settings carried into the new shop", () => {
     expect(seen[1]!.body).toEqual({ host: "smtp.example.com", port: 465, security: "TLS", password: "hidden=1", from_address: "shop@example.com" });
     expect(seen[1]!.token).toBe("Bearer t");
     expect(output).not.toContain("hidden");
+  });
+
+  const old = (buttons: object[]) => `OLD_SHOP=${JSON.stringify({ backup: { enabled: true, interval_hours: 24, max_files: 7 }, menu: { buttons } })}`;
+  const button = (rest: object) => ({ index: 1, text: "Правила", type: "URL", color: "success", payload: "https://example.com/a?b=c", is_active: true, required_role: 1, subscribers_only: false, ...rest });
+
+  it("carries the support contact, the time zone, the backup and the bot's own buttons", async () => {
+    const { seen, output, code } = await carry(["boss", "x", "shop", "BOT_SUPPORT_USERNAME=help_me", "SHOP_TIMEZONE=Europe/Moscow", old([
+      button({ index: 2, text: "Для своих", required_role: 3, color: null }), button({}), button({ index: 3, text: "Скрытая", is_active: false }),
+      button({ index: 4, text: "btn-test", is_active: false }), button({ index: 5, text: "Копия", type: "COPY" }), button({ index: 6, text: "Подписчикам", subscribers_only: true }),
+    ])]);
+    expect(code, output).toBe(0);
+    const sent = (url: string) => seen.filter(call => call.url === url).map(call => call.body);
+    expect(sent("/settings/shop")).toEqual([{ support_telegram: "help_me" }, { timezone: "Europe/Moscow" }]);
+    expect(sent("/backups/settings")).toEqual([{ enabled: true, interval_hours: 24, max_files: 7 }]);
+    const [first, last] = sent("/dialogs/windows/menu.main/buttons") as { buttons: Record<string, unknown>[] }[];
+    // A new button starts with a stand-in label, so it stays hidden until its own is saved.
+    expect(first!.buttons.slice(1).every(item => item.is_hidden)).toBe(true);
+    expect(last!.buttons.map(item => [item.text_key, item.row, item.style, item.visibility_condition, item.is_hidden])).toEqual([
+      ["btn-menu.connect", 6, null, "menu_connectable", false],
+      ["msg-dialog-custom-fork-1", 7, "success", null, false],
+      ["msg-dialog-custom-fork-2", 8, null, "is_staff", false],
+      ["msg-dialog-custom-fork-3", 9, "success", null, true],
+      ["msg-dialog-custom-fork-4", 10, "success", null, true],
+    ]);
+    expect(last!.buttons.map(item => item.link_type)).toEqual(["url", "url", "url", "url", "url"]);
+    expect(sent("/dialogs/text/en/msg-dialog-custom-fork-1")).toEqual([{ value: "Правила" }]);
+    expect(output).toContain("left button Копия");
+    expect(output).toContain("left button Подписчикам");
+  });
+
+  it("never shows a button whose label was refused", async () => {
+    const { seen, code } = await carry(["boss", "x", "shop", old([button({})])], "/dialogs/text/ru/msg-dialog-custom-fork-1");
+    expect(code).toBe(1);
+    const puts = seen.filter(call => call.url.endsWith("/buttons"));
+    expect(puts).toHaveLength(1);
+    expect((puts[0]!.body as { buttons: { is_hidden: boolean }[] }).buttons.at(-1)!.is_hidden).toBe(true);
+  });
+
+  it("changes nothing when the fork had nothing of its own", async () => {
+    const { seen, code } = await carry(["boss", "x", "shop", "OLD_SHOP=", "SHOP_TIMEZONE="]);
+    expect(code).toBe(0);
+    expect(seen.map(call => call.url)).toEqual(["/auth/login", "/dialogs/windows"]);
   });
 
   it("leaves the bot alone unless asked and reports a refusal", async () => {
