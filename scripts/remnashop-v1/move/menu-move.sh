@@ -110,8 +110,8 @@ mv_caddy_container() {
 # Prints the Caddyfile with the rules RemnaShop 1.2 needs. The shop's own site gets all three;
 # any other site that leads to the shop only closes the owner's registration.
 # Fails when the shop's site or its address is not written in a way it understands.
-mv_caddy_rules() { # Caddyfile, shop domain
-  awk -v domain="$2" '
+mv_caddy_rules() { # Caddyfile, shop domain, the bot's port on the host
+  awk -v domain="$2" -v port="${3:-5001}" '
     function count(text, what) { return gsub(what, "", text) }
     function own(line, parts, n, i, name) {
       sub(/\{[ \t]*$/, "", line); n = split(line, parts, /[ \t,]+/)
@@ -129,9 +129,9 @@ mv_caddy_rules() { # Caddyfile, shop domain
       print block[1]
       if (host != "") {
         if (mine) {
-          found = 1; bot = (host == "remnashop") ? "remnashop-telegram" : host
+          found = 1; bot = (host == "remnashop") ? "remnashop-telegram:5001" : host ":" port
           print "  # RemnaShop 1.2: the bot has a container of its own"
-          print "  handle /api/v1/telegram {\n    reverse_proxy " bot ":5001\n  }"
+          print "  handle /api/v1/telegram {\n    reverse_proxy " bot "\n  }"
           print "  handle /metrics {\n    respond 404\n  }"
         }
         print "  # RemnaShop 1.2: the owner is registered only from the server itself"
@@ -170,7 +170,7 @@ mv_print_rules() {
         respond 403
       }
 
-  Если proxy работает на самом сервере, вместо имени контейнера — localhost:5001.
+  Если proxy работает на самом сервере, вместо имени контейнера — localhost:$(mv_get BOT_PORT 5001).
 EOF
 }
 
@@ -194,7 +194,7 @@ mv_proxy_forward() {
   if [ -n "$container" ] && [ "$(mv_get PROXY)" != manual ]; then
     [ -f "$work/Caddyfile.before" ] || cp -p -- "$file" "$work/Caddyfile.before"
     new="$work/Caddyfile.new"
-    if mv_caddy_rules "$work/Caddyfile.before" "$(mv_domain)" > "$new"; then
+    if mv_caddy_rules "$work/Caddyfile.before" "$(mv_domain)" "$(mv_get BOT_PORT 5001)" > "$new"; then
       say '  В настройку Caddy добавятся строки:'
       { diff "$work/Caddyfile.before" "$new" || true; } | sed -n 's/^> /      /p'
       if mv_caddy_apply "$container" "$file" "$new"; then
@@ -272,8 +272,22 @@ mv_write_env() {
   chmod 600 "$dir/.env"
 }
 
+# The fork's older compose files publish its database on 5001, the port of the new bot.
+# Only the number on the host changes; inside Docker the bot stays on 5001.
+mv_free_port() { # wanted port, then others to try
+  local port busy
+  busy=$({ ss -ltnH 2>/dev/null || true; } | awk '{ sub(/.*:/, "", $4); print $4 }')
+  for port in "$@"; do
+    printf '%s\n' "$busy" | grep -x "$port" >/dev/null || { printf '%s' "$port"; return 0; }
+  done
+  return 1
+}
+
 mv_write_stack() {
-  local dir=$1 tmp
+  local dir=$1 tmp bot metrics
+  bot=$(mv_free_port 5001 5011 5012 5013 5014) || die 'Заняты порты 5001 и 5011–5014: освободите один из них для бота.'
+  metrics=$(mv_free_port 9110 9111 9112 9113) || die 'Заняты порты 9110–9113: освободите один из них.'
+  mv_set BOT_PORT "$bot"
   mkdir -p "$dir" || die "Не удалось создать $dir"
   chmod 700 "$dir"
   # The image's user is not root and writes here.
@@ -292,7 +306,14 @@ mv_write_stack() {
     ok "docker-compose.yml RemnaShop $MV_VERSION"
   fi
   # Without this file Compose may recreate the network the panel is on. The database and Redis are the old shop's.
-  cat > "$dir/docker-compose.override.yml" <<'EOF'
+  cat > "$dir/docker-compose.override.yml" <<EOF
+services:
+  remnashop-telegram:
+    ports: !override
+      - 127.0.0.1:$bot:5001
+  remnashop-worker:
+    ports: !override
+      - 127.0.0.1:$metrics:9110
 networks:
   remnawave-network: !override
     name: remnawave-network
@@ -333,7 +354,7 @@ mv_prepare() {
   title 'Подготовка к переезду на RemnaShop 1.2' 'Сайт и магазин продолжают работать, данные не меняются'
   mv_require_fork
   [ "$(mv_stage)" -eq 0 ] || die 'Переезд уже начат: выберите «Начать или продолжить переезд» или «Откатить переезд».'
-  local dir ports name version
+  local dir name version
 
   step 1 5 'Папка нового магазина'
   dir=$(ask_value 'Где развернуть RemnaShop 1.2' "$(mv_v1_dir)")
@@ -346,9 +367,7 @@ mv_prepare() {
 
   step 2 5 'Проверки сервера'
   docker network inspect remnawave-network >/dev/null 2>&1 || die 'Нет Docker-сети remnawave-network, а RemnaShop 1.2 работает в ней.'
-  ports=$({ ss -ltnH 2>/dev/null || true; } | awk '{ print $4 }' | { grep -E ':(5001|9110)$' || true; } | sort -u | tr '\n' ' ')
-  [ -z "$ports" ] || die "Заняты порты новому магазину: $ports— освободите их."
-  ok 'Порты 5001 и 9110 свободны'
+  ok "Порт для бота на этом сервере: $(mv_get BOT_PORT)"
   if mv_panel_local; then
     version=$(rw_version "$RW_CONTAINER")
     case "$version" in

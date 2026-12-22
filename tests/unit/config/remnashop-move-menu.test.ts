@@ -84,6 +84,20 @@ describe("the move as a menu item", () => {
     expect(run(`mv_write_env "${root}/new"`).stderr).toContain("APP_CRYPT_KEY");
   });
 
+  it("gives the bot another port when the fork's database holds 5001", () => {
+    const { root, run, state } = menu();
+    writeFileSync(path.join(root, "bin/ss"), "#!/bin/sh\necho 'LISTEN 0 1 127.0.0.1:5001 0.0.0.0:*'\necho 'LISTEN 0 1 [::]:15011 [::]:*'\n");
+    chmodSync(path.join(root, "bin/ss"), 0o755);
+    mkdirSync(path.join(root, "new")); writeFileSync(path.join(root, "new/docker-compose.yml"), "");
+    run(`mv_write_stack "${root}/new"`);
+    const override = readFileSync(path.join(root, "new/docker-compose.override.yml"), "utf8");
+    expect(override).toContain("- 127.0.0.1:5011:5001\n");
+    expect(override).toContain("- 127.0.0.1:9110:9110\n");
+    expect(state()).toContain("BOT_PORT=5011\n");
+    writeFileSync(path.join(root, "Caddyfile"), "shop.example.com {\n  reverse_proxy localhost:5000\n}\n");
+    expect(run(`mv_caddy_rules "${root}/Caddyfile" shop.example.com 5011`).stdout).toContain("reverse_proxy localhost:5011\n");
+  });
+
   it("asks before a rollback that would lose payments", () => {
     const { root, run } = menu();
     writeFileSync(path.join(root, "deploy/prod/move.env"), "STAGE=8\n");
