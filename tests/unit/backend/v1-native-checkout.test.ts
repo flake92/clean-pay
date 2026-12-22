@@ -114,3 +114,33 @@ it("requires a target exactly for renewals and changes", () => {
   expect(checkoutSelection.safeParse({ ...selection, purchase_type: "RENEW" }).success).toBe(false);
   expect(checkoutOrder.safeParse({ ...order, expected_price: "-1" }).success).toBe(false);
 });
+
+it("reports a refused receipt address as such", async () => {
+  send.mockResolvedValueOnce(list()).mockResolvedValueOnce(refused(422, "VALIDATION_ERROR"));
+  expect(await createCheckout(9, { ...order, customer_email: "a@example.test" }, send, store)).toEqual({ kind: "email_required" });
+});
+
+it("still sends the customer to pay when the result cannot be remembered", async () => {
+  const broken = { ...store, write: async () => { throw new Error("redis"); }, remove: async () => { throw new Error("redis"); } };
+  send.mockResolvedValueOnce(list()).mockResolvedValueOnce(created());
+  expect(await createCheckout(9, order, send, broken)).toMatchObject({ kind: "created", orderId: 42 });
+  state.clear();
+  send.mockResolvedValueOnce(list()).mockRejectedValueOnce(new Error("timeout"));
+  expect(await createCheckout(9, { ...order, expected_price: "0" }, send, broken)).toEqual({ kind: "check_subscriptions" });
+});
+
+it("treats unreadable answers as unknown and never as a price or an order", async () => {
+  const html = () => new Response("<html>", { status: 200, headers: { "content-type": "application/json" } });
+  send.mockResolvedValueOnce(Response.json({ items: "x" }));
+  expect(await listPaymentMethods(send)).toEqual({ kind: "unavailable" });
+  send.mockResolvedValueOnce(refused(429, "X"));
+  expect(await listPaymentMethods(send)).toEqual({ kind: "rate_limited" });
+  send.mockResolvedValueOnce(Response.json({ final_price: "1" }));
+  expect(await quoteCheckout(send, selection)).toEqual({ kind: "unavailable" });
+  send.mockResolvedValueOnce(Response.json({ items: [{ id: "x" }] }));
+  expect(await createCheckout(9, order, send, store)).toEqual({ kind: "unavailable" });
+  send.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  expect(await createCheckout(9, order, send, store)).toEqual({ kind: "unavailable" });
+  send.mockResolvedValueOnce(list()).mockResolvedValueOnce(new Response(html().body, { status: 201 }));
+  expect(await createCheckout(9, order, send, store)).toEqual({ kind: "unavailable" });
+});
