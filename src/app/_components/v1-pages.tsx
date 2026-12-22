@@ -84,10 +84,10 @@ export async function V1LoginPage({ redirectTo, ended }: { redirectTo: string; e
     const session = await currentSession();
     if (session && session !== "unknown") redirect(redirectTo);
   }
-  const { email, telegram } = await loadNativeSignInMethods();
+  const { email, telegram, oauth } = await loadNativeSignInMethods();
   return (
     <AuthShell title="Вход" description="Пришлём код на e-mail или подтвердим вход в Telegram.">
-      <V1Login redirectTo={redirectTo} email={email.kind === "available"} telegram={telegram}
+      <V1Login redirectTo={redirectTo} email={email.kind === "available"} telegram={telegram} oauth={oauth}
         turnstileSiteKey={email.kind === "available" ? email.turnstileSiteKey : undefined} />
     </AuthShell>
   );

@@ -49,13 +49,15 @@ export function remnashopV1RouteDecision(
   }
   if (pathname === "/api/health" || pathname.startsWith("/api/health/")) return allow;
   if (pathname === "/") {
+    // /login sends a signed-in customer on. Only a redirect of ours keeps the fragment with the signed data of a
+    // Mini App: the bot's cabinet button opens this page, and /cabinet redirects too late, inside the browser.
     // The bot's own invitation link is https://<cabinet>/?ref=CODE.
     const code = normalizeReferralCode(search.get("ref"));
     const ad = normalizeAdLinkCode(search.get("ad"));
     if (ad) return { kind: "redirect", to: "/auth/v1/ad/" + ad + (code ? "?ref=" + code : "") };
     const renew = search.get("renew") === "1" ? normalizeSubscriptionId(search.get("sub")) : null;
     if (renew) return { kind: "redirect", to: "/cabinet?renew=" + renew };
-    return { kind: "redirect", to: code ? "/invite/" + encodeURIComponent(code) : "/cabinet" };
+    return { kind: "redirect", to: code ? "/invite/" + encodeURIComponent(code) : "/login" };
   }
   // RemnaShop's own invitations page, opened by a push; to us it would look like the code "friends".
   if (pathname === "/invite/friends") return { kind: "redirect", to: "/cabinet" };
