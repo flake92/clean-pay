@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-22
+
 ### Добавлено
 
 - Работа с официальным RemnaShop 1.2 (`CLEAN_PAY_REMNASHOP_API=v1`): вход кодом
@@ -938,7 +940,8 @@ Enter (`main`).
 - Если внешняя интеграция неофициально вызывала `/api/bff/*`, её нужно перевести на
   поддерживаемые внешние controllers; браузерные BFF-контракты больше не существуют.
 
-[Unreleased]: https://github.com/flake92/clean-pay/compare/v0.6.3...HEAD
+[Unreleased]: https://github.com/flake92/clean-pay/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/flake92/clean-pay/compare/v0.6.3...v0.7.0
 [0.6.3]: https://github.com/flake92/clean-pay/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/flake92/clean-pay/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/flake92/clean-pay/compare/v0.6.0...v0.6.1
