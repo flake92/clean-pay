@@ -55,7 +55,7 @@ case "${1:-}" in
     # The fork keeps its database on a network of its own; the new shop must reach it by name.
     (cd "$stack" && docker compose run --rm --no-deps --entrypoint python remnashop -c \
       'import os,socket; socket.create_connection((os.environ.get("DATABASE_HOST","remnashop-db"), int(os.environ.get("DATABASE_PORT","5432"))), 5)') \
-      || fail "the new shop cannot reach the database: connect it to the new shop's network, see the instructions. Nothing was changed"
+      || fail "the new shop cannot reach the database: connect it to the new shop's network and declare that network external, see the instructions. Nothing was changed"
     mkdir -p "$backup_dir"; file="$backup_dir/$source_db-$(date -u +%Y%m%dT%H%M%SZ).dump"
     say "Saving $file"; dump "$file"; sha256sum "$file" >"$file.sha256"
     say "Building $target_db"

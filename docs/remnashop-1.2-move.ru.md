@@ -45,6 +45,16 @@
    - `APP_DOMAIN` прежний, тогда адреса уведомлений платёжных систем не изменятся;
    - `CABINET_DOMAIN` — домен CleanPay без `https://`;
    - `CABINET_PROXY_SECRET` — новое случайное значение: `openssl rand -hex 32`.
+   Рядом с его `docker-compose.yml` создайте `docker-compose.override.yml`. Без него Compose может попытаться
+   пересоздать общую сеть, к которой подключена панель Remnawave:
+
+   ```yaml
+   networks:
+     remnawave-network: !override
+       name: remnawave-network
+       external: true
+   ```
+
 3. Подготовьте данные почтового сервера (`EMAIL_*` в старом `.env`) и токен бота. В версии 1.2 они вводятся в панели управления, а не в `.env`.
 4. Проверьте базу. Магазин при этом может работать:
 

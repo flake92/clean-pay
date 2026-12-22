@@ -62,6 +62,9 @@ before=$(original)
 say "The move, step by step as in the instructions"
 cp "$stock/docker-compose.prod.external.yml" "$work/v1/docker-compose.yml"
 sed -i "s|image: ghcr.io/remnashop/remnashop:latest\$|image: $image|" "$work/v1/docker-compose.yml"
+# Taken from the instructions themselves, so that they stay correct.
+sed -n '/^   ```yaml$/,/^   ```$/p' "$root/docs/remnashop-1.2-move.ru.md" | sed '1d;$d;s/^   //' >"$work/v1/docker-compose.override.yml"
+grep -q 'external: true' "$work/v1/docker-compose.override.yml"
 proxy=$(openssl rand -hex 32)
 cat >"$work/v1/.env" <<ENV
 APP_DOMAIN=shop.ci.clean-pay.dev
