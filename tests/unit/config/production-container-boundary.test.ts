@@ -349,7 +349,10 @@ describe("production container boundary", () => {
     );
     expect(imageRollbackRehearsal).toContain(
       "readonly EXPECTED_ROLE_ENV_COMPATIBILITY_DELTA="
-        + "'+    \"NEXT_PUBLIC_APP_ALIAS_ORIGINS\",\n"
+        + "'+    \"CLEAN_PAY_REMNASHOP_API\",\n"
+        + "+    \"CLEAN_PAY_V1_API_ORIGIN\",\n"
+        + "+    \"CLEAN_PAY_V1_PROXY_SECRET\",\n"
+        + "+    \"NEXT_PUBLIC_APP_ALIAS_ORIGINS\",\n"
         + "+    \"REMNAWAVE_COOKIE\",\n"
         + "+    \"PAYMENT_DATA_RETENTION_ENABLED\",'",
     );
