@@ -29,10 +29,19 @@ export function money(value: string | number, currency: string) {
     minimumFractionDigits: Number.isInteger(amount) ? 0 : 2, maximumFractionDigits: 2 }).format(amount);
 }
 
-export function period(days: number) {
-  if (days === 0) return "без срока";
-  const form = new Intl.PluralRules("ru-RU").select(days);
-  return `${days} ${form === "one" ? "день" : form === "few" ? "дня" : "дней"}`;
+const counted = (count: number, one: string, few: string, many: string) => {
+  const form = new Intl.PluralRules("ru-RU").select(count);
+  return `${count} ${form === "one" ? one : form === "few" ? few : many}`;
+};
+
+export const days = (count: number) => counted(count, "день", "дня", "дней");
+
+/** A plan's term as RemnaShop 1.2 counts it: 30 days are one calendar month, 365 one year. */
+export function period(length: number) {
+  if (length === 0) return "без срока";
+  if (length % 365 === 0) return counted(length / 365, "год", "года", "лет");
+  if (length % 30 === 0) return counted(length / 30, "месяц", "месяца", "месяцев");
+  return days(length);
 }
 
 export const dateText = (value: string) => new Intl.DateTimeFormat("ru-RU", { dateStyle: "long" }).format(new Date(value));

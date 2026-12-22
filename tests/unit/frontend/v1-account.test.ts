@@ -102,7 +102,7 @@ it("prices and orders a shared plan together with its code", async () => {
     name: "Карта", requires_email: false, is_recommended: true }] });
   answers["/auth/v1/session/checkout/quote"] = refused("x");
   render(createElement(V1Purchase, { purchase: { type: "NEW", planCode: "x-1" }, email: null, onClose: () => undefined }));
-  fireEvent.click(await screen.findByRole("radio", { name: /30 дней/u }));
+  fireEvent.click(await screen.findByRole("radio", { name: /1 месяц/u }));
   await waitFor(() => expect(calls("/auth/v1/session/checkout/quote")).toHaveLength(1));
   expect(calls("/auth/v1/session/checkout/quote")[0]).toMatchObject({ plan_id: 5, plan_code: "x-1", subscription_id: null });
 });

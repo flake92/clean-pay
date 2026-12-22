@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button, InputText } from "@/frontend/components/sakai/form-foundation";
-import { callV1, money, period, reason } from "./v1-api";
+import { callV1, days, money, period, reason } from "./v1-api";
 import { FormMessage } from "./v1-message";
 
 export type Purchase = { type: "NEW"; planCode?: string } | { type: "RENEW"; subscriptionId: number } | { type: "CHANGE"; subscriptionId: number; planId: number };
@@ -137,7 +137,7 @@ export function V1Purchase({ purchase, email, onClose }: { purchase: Purchase; e
       {offer && method ? (
         <div className="flex flex-column gap-3">
           {Number(offer.quote.change_credit) > 0 ? <p className="m-0">Остаток текущей подписки учтён: {money(offer.quote.change_credit, offer.quote.currency)}.</p> : null}
-          {offer.quote.change_credit_days > 0 ? <p className="m-0">За остаток добавим {period(offer.quote.change_credit_days)}.</p> : null}
+          {offer.quote.change_credit_days > 0 ? <p className="m-0">За остаток добавим {days(offer.quote.change_credit_days)}.</p> : null}
           {method.requires_email && Number(offer.quote.final_price) > 0 ? (
             <label className="flex flex-column gap-2">E-mail для чека
               <InputText type="email" required maxLength={255} value={receiptEmail} onChange={event => setReceiptEmail(event.currentTarget.value)} /></label>

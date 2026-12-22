@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { V1Purchase } from "@/app/_components/v1/v1-purchase";
 import { V1Login } from "@/app/_components/v1/v1-login";
 import { V1PaymentResult } from "@/app/_components/v1/v1-payment-result";
+import { days, period } from "@/app/_components/v1/v1-api";
 
 const answers: Record<string, () => Response> = {};
 const fetchMock = vi.fn(async (path: string, init?: RequestInit) => { void init; return answers[path](); });
@@ -26,7 +27,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 async function toPay() {
   render(createElement(V1Purchase, { purchase: { type: "NEW" }, email: "a@example.test", onClose: () => undefined }));
-  fireEvent.click(await screen.findByRole("radio", { name: /30 дней/u }));
+  fireEvent.click(await screen.findByRole("radio", { name: /1 месяц/u }));
   return screen.findByRole("button", { name: /Оплатить 270/u });
 }
 
@@ -71,4 +72,10 @@ it("tells the customer when the order is paid", async () => {
   render(createElement(V1PaymentResult, { orderId: 7 }));
   await screen.findByText(/Оплата получена/u);
   expect(calls("/auth/v1/session/transactions/status")).toEqual([{ transaction_id: 7 }]);
+});
+
+it("prints a plan's term the way RemnaShop counts it", () => {
+  expect([0, 7, 30, 90, 180, 365, 730].map(period))
+    .toEqual(["без срока", "7 дней", "1 месяц", "3 месяца", "6 месяцев", "1 год", "2 года"]);
+  expect(days(30)).toBe("30 дней");
 });
