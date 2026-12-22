@@ -9,6 +9,7 @@ on:
       - src/app/_composition/**
       - src/backend/integrations/remnashop/**
       - deploy.sh
+      - menu.sh
       - deploy/prod/**
       - .github/workflows/remnashop-v1-move.yml
 

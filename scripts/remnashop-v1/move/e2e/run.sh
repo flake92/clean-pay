@@ -29,7 +29,7 @@ curl -fsSL https://raw.githubusercontent.com/remnawave/backend/2.8.1/.env.sample
 sed -i "s/^JWT_AUTH_SECRET=.*/JWT_AUTH_SECRET=$(secret)$(secret)/; s/^JWT_API_TOKENS_SECRET=.*/JWT_API_TOKENS_SECRET=$(secret)$(secret)/; s/^SUB_PUBLIC_DOMAIN=.*/SUB_PUBLIC_DOMAIN=subscription.ci.clean-pay.dev/
   s/^PANEL_DOMAIN=.*/PANEL_DOMAIN=panel.ci.clean-pay.dev/; s/^WEBHOOK_ENABLED=.*/WEBHOOK_ENABLED=true/
   s|^WEBHOOK_URL=.*|WEBHOOK_URL=https://shop.ci.clean-pay.dev/api/v1/remnawave|; s/^WEBHOOK_SECRET_HEADER=.*/WEBHOOK_SECRET_HEADER=$webhook_secret/" "$work/panel.env"
-echo "NODE_EXTRA_CA_CERTS=/edge/tls.crt" >>"$work/panel.env"
+printf '\nNODE_EXTRA_CA_CERTS=/edge/tls.crt\n' >>"$work/panel.env"
 panel "$panel_2" up -d --wait --quiet-pull
 PANEL_TOKEN=$(node "$here/panel.mjs" setup); export PANEL_TOKEN
 
@@ -77,7 +77,7 @@ original() { docker exec remnashop-db pg_dump -U remnashop -d remnashop | grep -
 
 say "The move, step by step as in the instructions"
 cp "$stock/docker-compose.prod.external.yml" "$work/v1/docker-compose.yml"
-sed -i "s|image: ghcr.io/remnashop/remnashop:latest\$|image: $image|" "$work/v1/docker-compose.yml"
+sed -i "s|image: ghcr.io/remnashop/remnashop:latest\$|image: $image|; s|:latest-telegram\$|:v1.2.1-telegram|" "$work/v1/docker-compose.yml"
 # Taken from the instructions themselves, so that they stay correct.
 # shellcheck disable=SC2016 # Markdown fences, not a command substitution.
 sed -n '/^   ```yaml$/,/^   ```$/p' "$root/docs/remnashop-1.2-move.ru.md" | sed '1d;$d;s/^   //' >"$work/v1/docker-compose.override.yml"
@@ -116,6 +116,11 @@ MOVE_DB_CONTAINER=remnashop-db MOVE_STACK_DIR="$work/v1" MOVE_BACKUP_DIR="$work/
 docker exec -i remnashop-db psql -Xq -v ON_ERROR_STOP=1 -U remnashop -d remnashop_v1 -c \
   "INSERT INTO email_settings (id, host, port, security, from_address, rate_per_minute) VALUES (1, 'edge', 2525, 'NONE', 'shop@example.test', 60)"
 (cd "$work/v1" && docker compose up -d --no-deps --wait --quiet-pull remnashop remnashop-worker remnashop-scheduler)
+owner_password="Aa1$(openssl rand -hex 16)"
+printf '%s\n' owner_ci "$owner_password" "$owner_password" | MOVE_STACK_DIR="$work/v1" "$move" owner
+if printf '%s\n' second_ci "$owner_password" "$owner_password" | MOVE_STACK_DIR="$work/v1" "$move" owner; then
+  echo "a second owner was registered" >&2; exit 1
+fi
 
 say "CleanPay through its own deploy.sh"
 cd "$root"
@@ -133,7 +138,7 @@ sudo sysctl -qw vm.overcommit_memory=1
 echo "127.0.0.1 pay.ci.clean-pay.dev" | sudo tee -a /etc/hosts >/dev/null
 CURL_CA_BUNDLE="$work/edge/tls.crt" ./deploy.sh up
 clean_db=$(docker ps --filter label=com.docker.compose.project=clean-pay-prod --filter label=com.docker.compose.service=postgres --format '{{.Names}}')
-CLEANPAY_DB_CONTAINER=$clean_db CLEANPAY_DB_USER=clean_pay_bootstrap MOVE_DB_CONTAINER=remnashop-db "$move" accounts
+CLEANPAY_DB_CONTAINER=$clean_db MOVE_DB_CONTAINER=remnashop-db "$move" accounts
 
 say "A customer's path"
 node "$here/journey.mjs"
@@ -141,6 +146,32 @@ node "$here/journey.mjs"
 say "The original database is untouched"
 [[ $(original) == "$before" ]]
 echo "ok   same content as before the move"
+
+say "A backup from the menu brings the new shop and the panel back"
+docker stop remnashop-worker remnashop-scheduler remnawave >/dev/null
+mkdir -p "$work/menu-backups"; printf 'BACKUP_DIR=%s\n' "$work/menu-backups" >deploy/prod/menu.env
+./menu.sh backup rehearsal
+tar -tzf "$work"/menu-backups/*_rehearsal/remnashop-v1-media.tar.gz >/dev/null
+docker stop remnashop >/dev/null
+docker exec remnashop-db psql -Xq -U remnashop -d remnashop_v1 -c 'CREATE TABLE left_over (id int)'
+docker exec remnawave-db psql -Xq -U postgres -d postgres -c 'CREATE TABLE left_over (id int)'
+# The commands the menu prints are run as printed.
+echo 1 | ./menu.sh restore-help | sed -n 's/^     \(docker exec.*\)$/\1/p' | grep -E 'remnashop-db|remnawave-db' >"$work/restore.sh"
+[[ $(wc -l <"$work/restore.sh") == 4 ]]
+bash -e "$work/restore.sh"
+# Sorted: PostgreSQL dumps tables of a restored database in another order.
+same() { # container, user, database, dump, pg_dump and pg_restore options
+  diff <(docker exec -i "$1" pg_restore -f - "${@:5}" <"$4" | grep -vE '^.(un)?restrict|^--' | LC_ALL=C sort) \
+    <(docker exec "$1" pg_dump -U "$2" -d "$3" "${@:5}" | grep -vE '^.(un)?restrict|^--' | LC_ALL=C sort)
+}
+copy=$(echo "$work"/menu-backups/*_rehearsal)
+same remnashop-db remnashop remnashop_v1 "$copy/remnashop-v1.dump" --data-only
+same remnawave-db postgres postgres "$copy/remnawave.dump" --data-only
+# PostgreSQL may print a restored CHECK with other brackets: shown, not compared.
+same remnashop-db remnashop remnashop_v1 "$copy/remnashop-v1.dump" --schema-only || true
+same remnawave-db postgres postgres "$copy/remnawave.dump" --schema-only || true
+[[ $(original) == "$before" ]]
+echo "ok   both databases are as they were in the backup"
 
 say "Back to the old shop, step by step as in the instructions"
 # The new shop's bot stayed off here: take the bot over for it, or the old shop would never have lost it.

@@ -22,8 +22,8 @@ case "$*" in *pg_dump*) echo dump;; *"SELECT count"*) echo 0;; *) [[ $1 == exec 
 exit 0
 `);
   chmodSync(docker, 0o755);
-  const run = (env: Record<string, string> = {}, command = "run") => spawnSync("bash", [script, command], {
-    encoding: "utf8", input: "",
+  const run = (env: Record<string, string> = {}, command = "run", input = "") => spawnSync("bash", [script, command], {
+    encoding: "utf8", input,
     env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, MOVE_STACK_DIR: path.join(root, "stack"),
       MOVE_BACKUP_DIR: path.join(root, "backups"), ...env },
   });
@@ -79,4 +79,15 @@ it("names the accounts whose e-mail would open an empty cabinet", () => {
   // The stand has no moved database: nothing may be read from CleanPay before that is known.
   expect(run({ CLEANPAY_DB_CONTAINER: "clean" }, "accounts").stderr).toContain("run the move first");
   expect(calls()).not.toContain("WebUser");
+});
+
+it("registers the owner from inside the shop and never shows the password", () => {
+  const { run, calls } = stand();
+  const answers = (again: string) => run({}, "owner", `boss\nSecretPassword123\n${again}\n`);
+  expect(answers("other").stderr).toContain("the passwords differ");
+  const done = answers("SecretPassword123");
+  expect(done.status).toBe(0);
+  expect(calls()).toContain("compose exec -T remnashop python");
+  expect(calls() + done.stdout + done.stderr).not.toContain("SecretPassword123");
+  expect(stand("compose exec").run({}, "owner", "boss\na\na\n").stderr).toContain("the owner was not registered");
 });
