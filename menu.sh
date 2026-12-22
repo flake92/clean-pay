@@ -387,6 +387,9 @@ print_summary() {
     printf '  %s %sнет ключей Web Push — пункт 11 «Связать с Clean Pay» создаст их%s\n' \
       "$(pad 'Push' 11)" "$C_YELLOW" "$C_RESET"
   fi
+  if [ "$(mv_stage)" -gt 0 ] && [ "$(mv_stage)" -lt "$MV_STEPS" ]; then
+    printf '  %s %sне закончен: шаг %s из %s — пункт 19%s\n' "$(pad 'Переезд' 11)" "$C_YELLOW" "$(mv_stage)" "$MV_STEPS" "$C_RESET"
+  fi
   if docker_ok && container_exists "$RW_CONTAINER"; then
     summary_component 'Remnawave' "$RW_CONTAINER" "$(rw_version_text "$rw_ver")"
   fi
@@ -2249,6 +2252,12 @@ edit_settings() {
   done
 }
 
+# ─── Переезд на RemnaShop 1.2 ───────────────────────────────────────────────
+
+# Read whole before use, so an update that replaces the file does not disturb it.
+# shellcheck source=scripts/remnashop-v1/move/menu-move.sh
+. "$ROOT_DIR/scripts/remnashop-v1/move/menu-move.sh"
+
 # ─── Главное меню ───────────────────────────────────────────────────────────
 
 offer_screen() {
@@ -2305,6 +2314,7 @@ main_menu() {
     menu_item 10 'Установить Remnashop с нуля' 'копия'
     menu_item 11 'Связать с Clean Pay: права .env, общий ключ, проверка'
     menu_item 12 'SMTP рассылок: копии уведомлений и новости на e-mail' 'копия'
+    menu_item 19 'Переезд на официальный RemnaShop 1.2 и откат' 'копия'
     menu_section "REMNAWAVE (панель ≥ $REMNAWAVE_MIN_VERSION, ноды ≥ $REMNANODE_MIN_VERSION)"
     menu_item 13 'Обновить Remnawave' 'копия'
     menu_section 'РЕЗЕРВНЫЕ КОПИИ'
@@ -2340,6 +2350,7 @@ main_menu() {
       16) run_view show_restore ;;
       17) run_view show_zdt ;;
       18) edit_settings ;;
+      19) mv_menu; continue ;;
       0|q|й|exit|выход) say ''; exit 0 ;;
       '') continue ;;
       *) warn 'Нет такого пункта.' ;;
@@ -2367,6 +2378,10 @@ Clean Pay — меню установки, обновления и резерв�
   ./menu.sh remnashop-link     связать Remnashop с Clean Pay (права .env, общий ключ, проверка)
   ./menu.sh remnashop-bulk-email  SMTP рассылок Remnashop (копии уведомлений и новости)
   ./menu.sh remnawave-update   обновить панель Remnawave
+  ./menu.sh move-prepare       подготовить переезд на RemnaShop 1.2 (сайт работает)
+  ./menu.sh move-check         проверить базу перед переездом (сайт работает)
+  ./menu.sh move               начать или продолжить переезд
+  ./menu.sh move-rollback      откатить переезд
 
   Требования: Remnawave 2.x не ниже 2.8.0 (для RemnaShop 1.2 — 3.x), ноды remnanode ≥ 2.8.0.
 EOF
@@ -2387,6 +2402,10 @@ case "${1:-menu}" in
   remnashop-link) run_action rs_link ;;
   remnashop-bulk-email) run_action rs_bulk_email ;;
   remnawave-update) run_action rw_update ;;
+  move-prepare) run_action mv_prepare ;;
+  move-check) run_action mv_check ;;
+  move) run_action mv_run ;;
+  move-rollback) run_action mv_rollback ;;
   help|-h|--help) usage ;;
   *) usage; exit 1 ;;
 esac

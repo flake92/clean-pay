@@ -110,8 +110,62 @@ if response.status != 201:
         FROM clean c LEFT JOIN users u ON u.id = c.id WHERE u.id IS NULL OR u.email IS DISTINCT FROM c.email ORDER BY 1;"
     } | in_db psql -XAtq -v ON_ERROR_STOP=1 -U "$db_user" -d "$target_db") || fail "cannot compare the accounts"
     say "Compared $(wc -l <"$list") CleanPay accounts"
-    [[ -z $found ]] || { printf '%s\n' "$found"; fail "set these e-mails in the RemnaShop dashboard before opening the cabinet"; }
+    [[ -z $found ]] || { printf '%s\n' "$found"; fail "run move.sh emails before opening the cabinet: it gives the shop the addresses it lacks"; }
     say "Every confirmed e-mail opens the same account."
     ;;
-  *) fail "usage: move.sh check | run | owner | accounts" ;;
+  emails)
+    # The dashboard of 1.2 has no field for a customer's e-mail. Fills only empty ones, with the
+    # address the customer confirmed in CleanPay, by RemnaShop's own rules for one mailbox.
+    stack=${MOVE_STACK_DIR:?set MOVE_STACK_DIR to the RemnaShop 1.2 compose directory}
+    clean_container=${CLEANPAY_DB_CONTAINER:?set CLEANPAY_DB_CONTAINER to the CleanPay PostgreSQL container}
+    clean_user=${CLEANPAY_DB_USER:-$(docker exec "$clean_container" printenv POSTGRES_USER)} || fail "start the CleanPay PostgreSQL container first"
+    clean_db=${CLEANPAY_DB_NAME:-$(docker exec "$clean_container" printenv POSTGRES_DB)} || fail "start the CleanPay PostgreSQL container first"
+    exists "$target_db" || fail "$target_db does not exist: run the move first"
+    list=$(mktemp); keys=$(mktemp); trap 'rm -f "$list" "$keys"' EXIT
+    docker exec -i "$clean_container" psql -XAtq -v ON_ERROR_STOP=1 -U "$clean_user" -d "$clean_db" -c \
+      "COPY (SELECT \"remnashopUserId\", lower(btrim(email)) FROM \"WebUser\" WHERE \"remnashopUserId\" ~ '^[0-9]{1,9}\$' AND email IS NOT NULL AND \"emailVerified\") TO STDOUT" >"$list" \
+      || fail "cannot read the CleanPay accounts"
+    (cd "$stack" && docker compose run --rm --no-deps -T --entrypoint python remnashop -c '
+import sys
+from app.core.utils.email import canonical_email
+for line in sys.stdin:
+    user, email = line.rstrip("\n").split("\t")
+    print(user, email, canonical_email(email), sep="\t")') <"$list" >"$keys" || fail "cannot read the addresses with RemnaShop"
+    [[ $(wc -l <"$list") == $(wc -l <"$keys") ]] || fail "RemnaShop read only a part of the addresses; nothing was changed"
+    result=$({ echo 'BEGIN; CREATE TEMP TABLE clean (id integer, email text, canonical text); COPY clean FROM STDIN;'; cat "$keys"; echo '\.'
+      echo "WITH filled AS (
+          UPDATE users u SET email = c.email, email_canonical = c.canonical FROM clean c
+          WHERE u.id = c.id AND u.email IS NULL
+            AND NOT EXISTS (SELECT FROM users o WHERE o.email_canonical = c.canonical)
+            AND (SELECT count(*) FROM clean d WHERE d.canonical = c.canonical) = 1
+          RETURNING u.id)
+        SELECT 'filled: user ' || id FROM filled ORDER BY id;
+        SELECT CASE WHEN u.id IS NULL THEN 'no account in the shop' WHEN u.email IS NULL THEN 'the mailbox belongs to another customer'
+          ELSE 'another e-mail in the shop' END || ': user ' || c.id
+        FROM clean c LEFT JOIN users u ON u.id = c.id WHERE u.id IS NULL OR u.email IS DISTINCT FROM c.email ORDER BY 1;
+        COMMIT;"
+    } | in_db psql -XAtq -v ON_ERROR_STOP=1 -U "$db_user" -d "$target_db") || fail "cannot fill the addresses; nothing was changed"
+    say "Compared $(wc -l <"$list") CleanPay accounts"
+    [[ -z $result ]] || printf '%s\n' "$result"
+    ;;
+  panel)
+    # Asks the panel the way the new shop will: proves the address, the token and the version at once.
+    stack=${MOVE_STACK_DIR:?set MOVE_STACK_DIR to the RemnaShop 1.2 compose directory}
+    (cd "$stack" && docker compose run --rm --no-deps -T --entrypoint python remnashop -c '
+import asyncio
+from app.cli.legacy.run import _panel_client
+from app.core.config import AppConfig
+async def main():
+    async with _panel_client(AppConfig.get()) as client:
+        answer = await client.get("/system/metadata")
+        answer.raise_for_status()
+        print("version", answer.json()["response"]["version"])
+asyncio.run(main())' </dev/null 2>/dev/null) | sed -n 's/^version \([0-9][0-9.]*\).*$/\1/p'
+    ;;
+  settings)
+    stack=${MOVE_STACK_DIR:?set MOVE_STACK_DIR to the RemnaShop 1.2 compose directory}
+    # Standard input as settings.py describes it; the program itself is the argument.
+    (cd "$stack" && docker compose exec -T remnashop python -c "$(cat "$here/settings.py")") || fail "not every setting was accepted"
+    ;;
+  *) fail "usage: move.sh check | run | accounts | emails | panel | owner | settings" ;;
 esac
