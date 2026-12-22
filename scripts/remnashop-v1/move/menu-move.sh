@@ -284,7 +284,7 @@ mv_free_port() { # wanted port, then others to try
 }
 
 mv_write_stack() {
-  local dir=$1 tmp bot metrics
+  local dir=$1 tmp bot metrics hosts
   bot=$(mv_free_port 5001 5011 5012 5013 5014) || die 'Заняты порты 5001 и 5011–5014: освободите один из них для бота.'
   metrics=$(mv_free_port 9110 9111 9112 9113) || die 'Заняты порты 9110–9113: освободите один из них.'
   mv_set BOT_PORT "$bot"
@@ -305,13 +305,21 @@ mv_write_stack() {
     rm -f -- "$tmp"
     ok "docker-compose.yml RemnaShop $MV_VERSION"
   fi
+  # The old shop may reach the panel by a local address: over the internet reading every client can time out.
+  hosts=$(docker inspect -f '{{range .HostConfig.ExtraHosts}}{{println .}}{{end}}' remnashop 2>/dev/null \
+    | grep -E '^[A-Za-z0-9.-]+[:=][0-9A-Za-z.:-]+$' | sed 's/^/      - "/; s/$/"/') || hosts=''
+  [ -z "$hosts" ] || { hosts=$(printf '\n    extra_hosts:\n%s' "$hosts"); note 'Локальные адреса серверов (extra_hosts) взяты из прежнего магазина.'; }
   # Without this file Compose may recreate the network the panel is on. The database and Redis are the old shop's.
   cat > "$dir/docker-compose.override.yml" <<EOF
 services:
-  remnashop-telegram:
+  remnashop:
+    restart: unless-stopped$hosts
+  remnashop-scheduler:
+    restart: unless-stopped$hosts
+  remnashop-telegram:$hosts
     ports: !override
       - 127.0.0.1:$bot:5001
-  remnashop-worker:
+  remnashop-worker:$hosts
     ports: !override
       - 127.0.0.1:$metrics:9110
 networks:

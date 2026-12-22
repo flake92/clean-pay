@@ -130,6 +130,18 @@ describe("the move as a menu item", () => {
     expect(run(`mv_caddy_rules "${root}/Caddyfile" shop.example.com 5011`).stdout).toContain("reverse_proxy localhost:5011\n");
   });
 
+  it("keeps the old shop's local route to the panel", () => {
+    const { root, run } = menu();
+    mkdirSync(path.join(root, "new")); writeFileSync(path.join(root, "new/docker-compose.yml"), "");
+    const write = (hosts: string) => {
+      run(`docker() { [ "$1" != inspect ] || printf '${hosts}'; }; mv_write_stack "${root}/new"`);
+      return readFileSync(path.join(root, "new/docker-compose.override.yml"), "utf8");
+    };
+    const kept = write("panel.example.com:192.168.0.5\\n\\n");
+    expect(kept.match(/    extra_hosts:\n      - "panel\.example\.com:192\.168\.0\.5"\n/gu)).toHaveLength(4);
+    expect(write("")).not.toContain("extra_hosts");
+  });
+
   it("asks before a rollback that would lose payments", () => {
     const { root, run } = menu();
     writeFileSync(path.join(root, "deploy/prod/move.env"), "STAGE=8\n");
@@ -216,7 +228,7 @@ esac
     const up = run("upgrade");
     expect(up.status, up.stderr).toBe(0);
     expect(read("running").trim()).toBe("3.4.11");
-    expect(read(".env")).toBe("APP_SECRET=keep\n");
+    expect(read(".env")).toBe("APP_SECRET=keep\n\nSERVICE_SNI_VERIFICATION=false\n");
     expect(read("calls")).toContain("up -d --no-deps remnawave");
 
     const back = run("rollback");
