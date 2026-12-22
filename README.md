@@ -37,14 +37,14 @@ Production-запуск использует Docker Compose, собственн�
   </a>
 </p>
 <p align="center">
-  <sub>Личный кабинет: подписка, устройства, трафик и платежи.</sub>
+  <sub>Личный кабинет с RemnaShop 1.2: подписка, трафик и устройства.</sub>
 </p>
 
 <table>
   <tr>
     <td width="33%" valign="top">
       <a href="docs/screenshots/login.png">
-        <img src="docs/screenshots/login.png" alt="Вход в Clean Pay по e-mail или через Telegram">
+        <img src="docs/screenshots/login.png" alt="Вход в Clean Pay по e-mail, через Google, Яндекс или Telegram">
       </a>
     </td>
     <td width="33%" valign="top">
@@ -59,9 +59,9 @@ Production-запуск использует Docker Compose, собственн�
     </td>
   </tr>
   <tr>
-    <td align="center"><sub>Вход по e-mail или через Telegram.</sub></td>
+    <td align="center"><sub>Вход по e-mail, через Google, Яндекс или Telegram.</sub></td>
     <td align="center"><sub>Тёмная тема.</sub></td>
-    <td align="center"><sub>E-mail, Telegram и быстрый вход.</sub></td>
+    <td align="center"><sub>Способы входа в профиле.</sub></td>
   </tr>
 </table>
 
