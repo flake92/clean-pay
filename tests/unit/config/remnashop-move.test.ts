@@ -73,7 +73,7 @@ it("names the accounts whose e-mail would open an empty cabinet", () => {
   const { run, calls } = stand();
   expect(run({}, "accounts").stderr).toContain("CLEANPAY_DB_CONTAINER");
   const script = readFileSync("scripts/remnashop-v1/move/move.sh", "utf8");
-  const accounts = script.slice(script.indexOf("  accounts)"), script.indexOf("  *) fail"));
+  const accounts = script.slice(script.indexOf("  accounts)"), script.indexOf("  emails)"));
   expect(accounts).toContain("CREATE TEMP TABLE");
   expect(accounts).not.toMatch(/\b(UPDATE|DELETE|DROP|INSERT)\b/u);
   // The stand has no moved database: nothing may be read from CleanPay before that is known.
