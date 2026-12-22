@@ -19,7 +19,7 @@ mkdir -p "$work/edge" "$work/v1/logs" "$work/v1/backups"
 
 say "Certificate and stand-ins"
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=rehearsal" -keyout "$work/edge/tls.key" -out "$work/edge/tls.crt" \
-  -addext "subjectAltName=DNS:api.yookassa.ru,DNS:shop.ci.clean-pay.dev" 2>/dev/null
+  -addext "subjectAltName=DNS:api.yookassa.ru,DNS:shop.ci.clean-pay.dev,DNS:pay.ci.clean-pay.dev" 2>/dev/null
 chmod 644 "$work/edge/tls.key"; cp "$here/edge.mjs" "$work/edge/"; cp "$here/docker-compose.panel.yml" "$work/"
 webhook_secret=$(secret)$(secret)
 curl -fsSL https://raw.githubusercontent.com/remnawave/backend/3.4.11/.env.sample -o "$work/panel.env"
@@ -103,7 +103,8 @@ cp "$work/edge/tls.crt" "$work/ca.crt"
 sed -i "s|^      CLEAN_PAY_RUNTIME_ROLE: application\$|&\n      NODE_EXTRA_CA_CERTS: /rehearsal-ca.crt|
   0,/^    ports:\$/s||    volumes:\n      - $work/ca.crt:/rehearsal-ca.crt:ro\n    ports:|" deploy/prod/docker-compose.yml
 sudo sysctl -qw vm.overcommit_memory=1
-./deploy.sh up
+echo "127.0.0.1 pay.ci.clean-pay.dev" | sudo tee -a /etc/hosts >/dev/null
+CURL_CA_BUNDLE="$work/edge/tls.crt" ./deploy.sh up
 clean_db=$(docker ps --filter label=com.docker.compose.project=clean-pay-prod --filter label=com.docker.compose.service=postgres --format '{{.Names}}')
 CLEANPAY_DB_CONTAINER=$clean_db CLEANPAY_DB_USER=clean_pay_bootstrap MOVE_DB_CONTAINER=remnashop-db "$move" accounts
 

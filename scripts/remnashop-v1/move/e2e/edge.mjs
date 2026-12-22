@@ -1,5 +1,5 @@
 // Everything of the outside world the rehearsal needs, on one private address:
-// HTTPS in front of RemnaShop, a YooKassa stand-in and a mailbox. The shop and
+// HTTPS in front of RemnaShop and CleanPay, a YooKassa stand-in and a mailbox. The shop and
 // CleanPay run unmodified and find these under the real host names.
 import { readFileSync } from "node:fs";
 import http from "node:http";
@@ -34,9 +34,11 @@ async function yookassa(request, response) {
   json(response, 200, payments.get(id));
 }
 
-function shop(request, response) {
+function proxy(request, response) {
+  const [host, port] = request.headers.host === "pay.ci.clean-pay.dev" ? ["clean-pay", 4000] : ["remnashop", 5000];
+  const headers = { ...request.headers, "x-forwarded-for": request.socket.remoteAddress, "x-forwarded-proto": "https", "x-forwarded-host": request.headers.host };
   const upstream = http.request(
-    { host: "remnashop", port: 5000, path: request.url, method: request.method, headers: { ...request.headers, "x-forwarded-for": request.socket.remoteAddress } },
+    { host, port, path: request.url, method: request.method, headers },
     (answer) => { response.writeHead(answer.statusCode, answer.headers); answer.pipe(response); },
   );
   upstream.on("error", () => { response.writeHead(502); response.end(); });
@@ -44,7 +46,7 @@ function shop(request, response) {
 }
 
 https.createServer({ key: readFileSync("/edge/tls.key"), cert: readFileSync("/edge/tls.crt") }, (request, response) =>
-  (request.headers.host === "api.yookassa.ru" ? yookassa : shop)(request, response)).listen(443);
+  (request.headers.host === "api.yookassa.ru" ? yookassa : proxy)(request, response)).listen(443);
 
 // The rehearsal's own handle: read a mail, pay an order.
 http.createServer(async (request, response) => {
