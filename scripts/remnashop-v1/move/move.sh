@@ -162,10 +162,17 @@ async def main():
         print("version", answer.json()["response"]["version"])
 asyncio.run(main())' </dev/null 2>/dev/null) | sed -n 's/^version \([0-9][0-9.]*\).*$/\1/p'
     ;;
+  push)
+    # Before the new shop starts. Standard input: the fork's WEB_PUSH_VAPID_* lines.
+    stack=${MOVE_STACK_DIR:?set MOVE_STACK_DIR to the RemnaShop 1.2 compose directory}
+    domain=$(sed -n 's/^APP_DOMAIN=//p' "$stack/.env" | tr -d "\"'" | sed -E 's#^https?://##; s#/.*$##')
+    (cd "$stack" && docker compose run --rm --no-deps -T --entrypoint python remnashop -c "$(cat "$here/push.py")" "$domain") \
+      || fail "browser notifications were not carried; everything else is in place"
+    ;;
   settings)
     stack=${MOVE_STACK_DIR:?set MOVE_STACK_DIR to the RemnaShop 1.2 compose directory}
     # Standard input as settings.py describes it; the program itself is the argument.
     (cd "$stack" && docker compose exec -T remnashop python -c "$(cat "$here/settings.py")") || fail "not every setting was accepted"
     ;;
-  *) fail "usage: move.sh check | run | accounts | emails | panel | owner | settings" ;;
+  *) fail "usage: move.sh check | run | accounts | emails | push | panel | owner | settings" ;;
 esac

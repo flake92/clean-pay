@@ -67,6 +67,22 @@ describe("the move as a menu item", () => {
     expect(did(run(`${steps} run_action mv_run`, "да\n").stdout)).toEqual([]);
   });
 
+  it("carries browser notifications, and moves on without them when that fails", () => {
+    const { root, run } = menu();
+    writeFileSync(path.join(root, "old/.env"), "WEB_PUSH_VAPID_PRIVATE_KEY=topsecret\nBOT_TOKEN=1:x\n");
+    const step = (push: string) => run(`mv_target_exists() { return 1; }; mv_set WORK_DIR "${root}/work"; mkdir -p "${root}/work"
+      container_running() { return 1; }
+      mv_script() { [ "$1" = run ] && return 0; cat >"${root}/given"; ${push}; }
+      mv_step_data; echo "went on"`);
+    const good = step('echo "push keys: carried, devices carried: 41, left: 1"');
+    expect(good.stdout, good.stderr).toMatch(/перенесено устройств 41, не перенесено 1[^]*went on/u);
+    expect(readFileSync(path.join(root, "given"), "utf8")).toBe("WEB_PUSH_VAPID_PRIVATE_KEY=topsecret\n");
+    expect(good.stdout + good.stderr).not.toContain("topsecret");
+    const bad = step("return 1");
+    expect(bad.stdout).toContain("went on");
+    expect(bad.stdout + bad.stderr).toContain("не перенеслись");
+  });
+
   it("writes the new shop's settings from the old ones and leaves the old database alone", () => {
     const { root, run } = menu();
     mkdirSync(path.join(root, "new"));

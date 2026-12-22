@@ -24,6 +24,11 @@ export function normalizePlanCode(value: unknown) {
   return typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/u.test(value) ? value : null;
 }
 
+/** A push about an ending subscription opens https://<cabinet>/?sub=ID&renew=1. */
+export function normalizeSubscriptionId(value: unknown) {
+  return typeof value === "string" && /^[1-9]\d{0,8}$/u.test(value) ? Number(value) : null;
+}
+
 const allow = { kind: "allow" } as const;
 const missing = { kind: "missing" } as const;
 
@@ -48,8 +53,12 @@ export function remnashopV1RouteDecision(
     const code = normalizeReferralCode(search.get("ref"));
     const ad = normalizeAdLinkCode(search.get("ad"));
     if (ad) return { kind: "redirect", to: "/auth/v1/ad/" + ad + (code ? "?ref=" + code : "") };
+    const renew = search.get("renew") === "1" ? normalizeSubscriptionId(search.get("sub")) : null;
+    if (renew) return { kind: "redirect", to: "/cabinet?renew=" + renew };
     return { kind: "redirect", to: code ? "/invite/" + encodeURIComponent(code) : "/cabinet" };
   }
+  // RemnaShop's own invitations page, opened by a push; to us it would look like the code "friends".
+  if (pathname === "/invite/friends") return { kind: "redirect", to: "/cabinet" };
   if (pages.has(pathname) || isInvitePath(pathname)) return allow;
   if (pathname === "/register" || pathname.startsWith("/register/") || pathname === "/auth/telegram/webapp") {
     // Browsers carry the fragment over, and with it Telegram's signed Mini App data.

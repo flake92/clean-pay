@@ -84,7 +84,8 @@ Production-запуск использует Docker Compose, собственн�
 ## Уведомления: Telegram, e-mail и push
 
 Раздел относится к форку. В RemnaShop 1.2 уведомления и рассылки настраиваются
-в его панели управления.
+в его панели управления, а push клиент включает в кабинете; при переезде ключи и
+устройства переносятся.
 
 Всё, что бот Remnashop присылает пользователю, — автоматические уведомления
 (подписка скоро закончится или закончилась, трафик, реферальные начисления,
@@ -215,8 +216,8 @@ Remnashop и Remnawave 2.8.1 → RemnaShop 1.2.1 и Remnawave 3.4.11, затем
    ./menu.sh remnashop-update
    ```
 
-5. **Обновите Clean Pay до 0.7.0** — это первая версия с поддержкой RemnaShop 1.2.
-   На вопрос о версии ответьте `v0.7.0`. Новых миграций базы нет, магазином
+5. **Обновите Clean Pay до 0.7.1**: она поддерживает RemnaShop 1.2 и переносит push-уведомления.
+   На вопрос о версии ответьте `v0.7.1`. Новых миграций базы нет, магазином
    по-прежнему остаётся форк:
 
    ```bash
@@ -232,7 +233,7 @@ Remnashop и Remnawave 2.8.1 → RemnaShop 1.2.1 и Remnawave 3.4.11, затем
    десятками тысяч клиентов. Больше времени уходит на запуск сервисов и проверки.
 7. **Проверьте до открытия для клиентов:** вход по e-mail и через Telegram,
    прежняя ссылка подписки, срок и тариф в кабинете, оплата, ответ бота.
-   До выпуска 0.7.0 бот и оплата проверены на имитациях Telegram и ЮKassa, а живые
+   До выпуска бот и оплата проверены на имитациях Telegram и ЮKassa, а живые
    ноды с панелью 3.x не проверялись. Проверьте их первыми и сделайте одну
    небольшую настоящую оплату.
 8. **Сделайте ещё одну копию** — `./menu.sh backup`. Она включает новую базу.
@@ -491,7 +492,7 @@ Production запускается из зафиксированного тега
 ветки.
 
 ```bash
-RELEASE_REF='refs/tags/v0.7.0'
+RELEASE_REF='refs/tags/v0.7.1'
 sudo mkdir -p /opt/clean-pay
 sudo chown "$USER":"$USER" /opt/clean-pay
 git clone https://github.com/flake92/clean-pay.git /opt/clean-pay
@@ -771,7 +772,7 @@ workers не редактируйте вручную.
 
 ```bash
 cd /opt/clean-pay
-git fetch -q origin tag v0.7.0 && CLEAN_PAY_MENU_ROOT="$PWD" bash <(git show v0.7.0:menu.sh) update
+git fetch -q origin tag v0.7.1 && CLEAN_PAY_MENU_ROOT="$PWD" bash <(git show v0.7.1:menu.sh) update
 ```
 
 Ручной порядок для тех, кто работает без меню:
@@ -794,7 +795,7 @@ workers. Если миграция завершается ошибкой, runtim
 
 ```bash
 cd /opt/clean-pay
-RELEASE_REF='refs/tags/v0.7.0'
+RELEASE_REF='refs/tags/v0.7.1'
 git fetch --depth=1 origin "$RELEASE_REF"
 RELEASE_SHA=$(git rev-parse FETCH_HEAD)
 git checkout --detach "$RELEASE_SHA"

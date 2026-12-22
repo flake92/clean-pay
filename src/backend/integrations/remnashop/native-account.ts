@@ -25,7 +25,7 @@ const failure = z.object({ code: z.string().max(80) });
 export type LinkResult = z.infer<typeof linkResult>;
 type Refused = { kind: "session_ended" } | { kind: "refused"; code: string };
 
-async function call<S extends z.ZodType>(
+export async function callNative<S extends z.ZodType>(
   send: NativeSend, path: string, schema: S, body?: object,
 ): Promise<{ kind: "done"; data: z.infer<S> } | Refused> {
   const response = await send(path, body ? { method: "POST", timeoutMs: 15_000, body } : { method: "GET", timeoutMs: 8000 });
@@ -43,14 +43,14 @@ async function call<S extends z.ZodType>(
   return { kind: "refused", code: response.status < 500 && reason.success ? reason.data.code : "UNAVAILABLE" };
 }
 
-export const listIdentities = (send: NativeSend) => call(send, root, identities);
+export const listIdentities = (send: NativeSend) => callNative(send, root, identities);
 
 export const verifyEmailLink = (send: NativeSend, email: string, code: string) =>
-  call(send, root + "/email/verify", linkResult, { email, code });
+  callNative(send, root + "/email/verify", linkResult, { email, code });
 
 export const startTelegramLink = (send: NativeSend) =>
-  call(send, root + "/telegram/deeplink", ticket, { confirm_in_bot: true });
+  callNative(send, root + "/telegram/deeplink", ticket, { confirm_in_bot: true });
 
 /** result is null until the customer answers in the bot. */
 export const readTelegramLink = (send: NativeSend, token: string) =>
-  call(send, root + "/telegram/actions/check", z.object({ result: linkResult.nullish() }), { token });
+  callNative(send, root + "/telegram/actions/check", z.object({ result: linkResult.nullish() }), { token });

@@ -18,17 +18,44 @@ import {
   isStandaloneInstallMode,
 } from "@/frontend/lib/install-app-transitions";
 
+type PushPayload = { endpoint: string; p256dh: string; auth: string; userAgent: string };
+export type PushApi = {
+  setup(): Promise<{ status: "ready"; publicKey: string } | { status: "unavailable" }>;
+  save(input: PushPayload): Promise<{ ok: boolean; message: string }>;
+  remove(endpoint: string): Promise<unknown>;
+  registerOnEveryVisit?: boolean;
+};
+const forkPush: PushApi = {
+  setup: loadPushSetupAction, save: savePushSubscriptionAction, remove: removePushSubscriptionAction,
+};
+
 const SETUP_CACHE_MS = 10 * 60 * 1000;
 const SYNC_KEY_PREFIX = "clean-pay:push-synced:";
-let cachedSetup: {
-  at: number;
-  value: ReturnType<typeof loadPushSetupAction>;
-} | null = null;
+// The browser keeps its permission, so only this mark tells "turned off" from "lost".
+const TURNED_OFF_KEY = "clean-pay:push-off";
+let cachedSetup: { at: number; api: PushApi; value: ReturnType<PushApi["setup"]> } | null = null;
+
+function turnedOff() {
+  try {
+    return window.localStorage.getItem(TURNED_OFF_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+function rememberTurnedOff(off: boolean) {
+  try {
+    if (off) window.localStorage.setItem(TURNED_OFF_KEY, "1");
+    else window.localStorage.removeItem(TURNED_OFF_KEY);
+  } catch {
+    // Without storage the device is turned on again by the next visit.
+  }
+}
 
 // The check runs on every page, so one answer serves a whole visit.
-function pushSetup() {
-  if (!cachedSetup || Date.now() - cachedSetup.at > SETUP_CACHE_MS) {
-    cachedSetup = { at: Date.now(), value: loadPushSetupAction() };
+function pushSetup(api: PushApi) {
+  if (!cachedSetup || cachedSetup.api !== api || Date.now() - cachedSetup.at > SETUP_CACHE_MS) {
+    cachedSetup = { at: Date.now(), api, value: api.setup() };
   }
   return cachedSetup.value;
 }
@@ -64,7 +91,7 @@ function subscriptionPayload(subscription: PushSubscription) {
   };
 }
 
-export function usePushNotificationsController(serverAvailable: boolean) {
+export function usePushNotificationsController(serverAvailable: boolean, api: PushApi = forkPush) {
   const [env, setEnv] = useState<PushEnvironment>({
     serverAvailable,
     pushSupported: false,
@@ -104,7 +131,7 @@ export function usePushNotificationsController(serverAvailable: boolean) {
       setEnv(nextEnv);
       if (!pushSupported || nextEnv.permission === "denied") return;
       try {
-        const setup = await pushSetup();
+        const setup = await pushSetup(api);
         if (cancelled) return;
         if (setup.status !== "ready") {
           setEnv((current) => ({ ...current, serverAvailable: false }));
@@ -121,7 +148,7 @@ export function usePushNotificationsController(serverAvailable: boolean) {
           await existing.unsubscribe();
           existing = null;
         }
-        if (Notification.permission === "granted") {
+        if (Notification.permission === "granted" && (existing || !turnedOff())) {
           // Permission stays but the browser dropped the subscription (or the
           // key rotated): restore it without bothering the user.
           existing ??= await registration.pushManager.subscribe({
@@ -130,8 +157,8 @@ export function usePushNotificationsController(serverAvailable: boolean) {
           });
           // Re-register once a visit: the server drops subscriptions that
           // expired or moved to another account on this device.
-          if (!syncedInThisTab(existing.endpoint)) {
-            const saved = await savePushSubscriptionAction(subscriptionPayload(existing));
+          if (api.registerOnEveryVisit || !syncedInThisTab(existing.endpoint)) {
+            const saved = await api.save(subscriptionPayload(existing));
             if (saved.ok) rememberSynced(existing.endpoint);
           }
         }
@@ -145,7 +172,7 @@ export function usePushNotificationsController(serverAvailable: boolean) {
     return () => {
       cancelled = true;
     };
-  }, [serverAvailable]);
+  }, [serverAvailable, api]);
 
   async function enable() {
     if (pending || !publicKey.current) return;
@@ -168,12 +195,13 @@ export function usePushNotificationsController(serverAvailable: boolean) {
         userVisibleOnly: true,
         applicationServerKey: applicationServerKey(publicKey.current) as BufferSource,
       });
-      const result = await savePushSubscriptionAction(subscriptionPayload(subscription));
+      const result = await api.save(subscriptionPayload(subscription));
       if (!result.ok) {
         await subscription.unsubscribe().catch(() => undefined);
         setMessage({ text: result.message, severity: "warn" });
         return;
       }
+      rememberTurnedOff(false);
       setSubscribed(true);
       setMessage({ text: result.message, severity: "success" });
     } catch {
@@ -194,9 +222,10 @@ export function usePushNotificationsController(serverAvailable: boolean) {
       const registration = await serviceWorkerRegistration();
       const subscription = await registration.pushManager.getSubscription();
       if (subscription) {
-        await removePushSubscriptionAction(subscription.endpoint);
+        await api.remove(subscription.endpoint);
         await subscription.unsubscribe();
       }
+      rememberTurnedOff(true);
       setSubscribed(false);
       setMessage({ text: "Уведомления на этом устройстве отключены.", severity: "success" });
     } catch {

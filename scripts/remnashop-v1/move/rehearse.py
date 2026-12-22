@@ -20,8 +20,12 @@ from app.cli.legacy.migrate import migrate, upgrade_legacy_schema
 from app.cli.legacy.panel import PanelIndex
 from app.core.config import AppConfig
 from app.core.enums import SubscriptionStatus
+from app.modules.notifications.repository import NotificationRepository
 
 HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE))
+import push  # noqa: E402
+
 config = AppConfig.get()
 DB = config.database
 EMAIL = TypeAdapter(EmailStr)
@@ -87,6 +91,30 @@ async def refused(source: str, expected: str, **case: object) -> None:
     raise AssertionError(f"not refused: {expected}")
 
 
+async def devices(db: asyncpg.Connection) -> None:
+    target = config.model_copy(update={"database": DB.model_copy(update={"name": "remnashop_move_rehearsal"})})
+    public, private = push.generate_vapid_keypair()
+    other, _ = push.generate_vapid_keypair()
+    lines = [f"WEB_PUSH_VAPID_PUBLIC_KEY={public}", f"WEB_PUSH_VAPID_PRIVATE_KEY='{private}'", "WEB_PUSH_VAPID_SUBJECT=mailto:shop@example.com"]
+    assert push.fork_keys(lines) == (public, private)
+    assert push.fork_keys([f"WEB_PUSH_VAPID_PUBLIC_KEY={other}", lines[1]]) is None, "halves of two pairs"
+    assert push.fork_keys([]) is None
+    assert await push.carry(target, lines, "shop.example.com") == ("carried", 1, 1)
+    row = await db.fetchrow("SELECT * FROM notification_settings WHERE id = 1")
+    assert row["vapid_public_key"] == public and row["vapid_contact"] == "mailto:shop@example.com"
+    assert private not in row["vapid_private_key"], "stored in the clear"
+    async with push.standalone_session(target) as session:
+        found = await NotificationRepository(session).list_push_subscriptions(3, push.SessionAudience.CABINET)
+        settings = await NotificationRepository(session).get_settings()
+    assert [device.endpoint for device in found] == ["https://fcm.googleapis.com/fcm/send/boris"]
+    assert settings.vapid_private_key.get_secret_value() == private
+    # A second run must neither replace keys in use nor repeat the devices.
+    assert await push.carry(target, [], "shop.example.com") == ("kept", 0, 0)
+    await db.execute("DELETE FROM push_subscriptions; UPDATE notification_settings SET vapid_public_key = NULL, vapid_private_key = NULL")
+    assert await push.carry(target, [], "shop.example.com") == ("new", 0, 2)
+    assert await db.fetchval("SELECT vapid_contact FROM notification_settings") == "mailto:admin@shop.example.com"
+
+
 async def main(source: str) -> None:
     db = await move(source)
     users = {row["id"]: row for row in await db.fetch("SELECT * FROM users")}
@@ -112,8 +140,19 @@ async def main(source: str) -> None:
         except ValidationError:
             taken = False
         assert await db.fetchval("SELECT remnashop_fork_archive.usable($1)", address) == taken, (address, taken)
+    # The bot keeps what the fork sold through, and still asks nobody for an e-mail.
+    bot = {row["type"] for row in await db.fetch("SELECT type::text FROM payment_gateways WHERE is_active AND telegram_enabled")}
+    assert bot == {"TELEGRAM_STARS", "YOOKASSA"}, bot
+    assert await db.fetchval("SELECT cabinet_enabled FROM payment_gateways WHERE type = 'YOOKASSA'")
+    shop = await db.fetchrow("SELECT max_active_subscriptions, payment_email FROM shop_settings")
+    assert tuple(shop) == (3, "shop@example.test"), shop
+    await devices(db)
     await db.close()
     print("ok   moved")
+    db = await move(source, extra="UPDATE payment_gateways SET web_only = true, settings = settings::jsonb - 'customer' WHERE type = 'YOOKASSA';")
+    assert not await db.fetchval("SELECT telegram_enabled FROM payment_gateways WHERE type = 'YOOKASSA'")
+    assert await db.fetchval("SELECT count(*) FROM shop_settings") == 0
+    await db.close()
 
     paid = ("UPDATE transactions SET fulfillment_status = 'MANUAL_REQUIRED', fulfillment_completed_at = NULL,"
             " fulfillment_last_error = 'X' WHERE id = 2;")

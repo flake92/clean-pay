@@ -14,7 +14,7 @@ import { SupportChatGuestBoundary, SupportChatRuntime } from "@/frontend/compone
 import { V1Cabinet } from "./v1/v1-cabinet";
 import { V1Login } from "./v1/v1-login";
 import { V1PaymentResult } from "./v1/v1-payment-result";
-import { normalizePlanCode } from "@/shared/edge/remnashop-v1-route-policy";
+import { normalizePlanCode, normalizeSubscriptionId } from "@/shared/edge/remnashop-v1-route-policy";
 import { getBranding } from "@/shared/branding";
 
 type Session = { userId: number; canonicalEmail: string | null };
@@ -63,13 +63,18 @@ export async function V1Shell({ title, children, session }: {
   );
 }
 
-export async function V1CabinetPage({ searchParams }: { searchParams: Promise<{ plan?: string | string[] }> }) {
-  const plan = normalizePlanCode((await searchParams).plan);
+export async function V1CabinetPage({ searchParams }: {
+  searchParams: Promise<{ plan?: string | string[]; renew?: string | string[] }>;
+}) {
+  const search = await searchParams;
+  const plan = normalizePlanCode(search.plan);
+  const renew = plan ? null : normalizeSubscriptionId(search.renew);
+  const wanted = plan ? "?plan=" + plan : renew ? "?renew=" + renew : "";
   const session = await currentSession();
-  if (!session) redirect("/login" + (plan ? "?redirect_to=" + encodeURIComponent("/cabinet?plan=" + plan) : ""));
+  if (!session) redirect("/login" + (wanted ? "?redirect_to=" + encodeURIComponent("/cabinet" + wanted) : ""));
   return (
     <V1Shell title="Личный кабинет" session={session}>
-      <V1Cabinet inviteBase={new URL(getEnv().publicAppUrl).origin} planCode={plan} />
+      <V1Cabinet inviteBase={new URL(getEnv().publicAppUrl).origin} planCode={plan} renewId={renew} />
     </V1Shell>
   );
 }

@@ -9,7 +9,8 @@ VALUES ('RUB', '{"mode":"PUBLIC","payments_allowed":true,"registration_allowed":
   '{}', '{"enable":true,"level":1,"accrual_strategy":"ON_FIRST_PAYMENT","reward":{"type":"EXTRA_DAYS","strategy":"AMOUNT","config":{"1":5}}}', '{}', '{}', '{}');
 INSERT INTO payment_gateways (id, order_index, type, currency, is_active, settings, web_only) VALUES
   (1, 1, 'TELEGRAM_STARS', 'XTR', true, '{}', false),
-  (2, 2, 'YOOKASSA', 'RUB', true, '{"shop_id":"100","api_key":"test_key","customer":"shop@example.test","vat_code":1}', true);
+  (2, 2, 'YOOKASSA', 'RUB', true, '{"shop_id":"100","api_key":"test_key","customer":"shop@example.test","vat_code":1}', false),
+  (3, 3, 'CRYPTOPAY', 'USD', true, '{"api_key":"1:test"}', true);
 
 INSERT INTO users (id, telegram_id, username, email, is_email_verified, name, auth_type, password_hash, role, language, referral_code, points, personal_discount, purchase_discount, is_blocked, is_bot_blocked, is_rules_accepted, is_trial_available, token_version) VALUES
   (1, 1000, 'owner', NULL, false, 'Владелец', 'TELEGRAM', NULL, 'OWNER', 'RU', 'own001', 0, 0, 0, false, false, true, false, 0),
@@ -47,6 +48,11 @@ INSERT INTO promocodes (id, code, is_active, reward_type, reward, plan_snapshot,
 INSERT INTO promocode_activations (id, promocode_id, user_id) VALUES (1, 2, 3);
 INSERT INTO referrals (id, level, referrer_id, referred_id) VALUES (1, 'FIRST', 2, 3);
 INSERT INTO referral_rewards (id, referral_id, user_id, type, amount, is_issued, state, issued_at) VALUES (1, 1, 2, 'EXTRA_DAYS', 5, true, 'ISSUED', now());
+
+-- One device to carry, one behind a push service RemnaShop 1.2 does not talk to.
+INSERT INTO web_push_subscriptions (id, user_id, endpoint, p256dh, auth, user_agent) VALUES
+  (1, 3, 'https://fcm.googleapis.com/fcm/send/boris', 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', 'tBHItJI5svbpez7KI4CCXg', 'Chrome'),
+  (2, 3, 'https://push.example.test/boris', 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', 'tBHItJI5svbpez7KI4CCXg', 'Other');
 
 -- The rows above name their ids; the old shop must go on after them.
 DO $$

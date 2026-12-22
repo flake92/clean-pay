@@ -2255,8 +2255,9 @@ edit_settings() {
 # ─── Переезд на RemnaShop 1.2 ───────────────────────────────────────────────
 
 # Read whole before use, so an update that replaces the file does not disturb it.
+# A menu taken from a newer version runs over an older checkout that has no such file yet.
 # shellcheck source=scripts/remnashop-v1/move/menu-move.sh
-. "$ROOT_DIR/scripts/remnashop-v1/move/menu-move.sh"
+[ ! -f "$ROOT_DIR/scripts/remnashop-v1/move/menu-move.sh" ] || . "$ROOT_DIR/scripts/remnashop-v1/move/menu-move.sh"
 
 # ─── Главное меню ───────────────────────────────────────────────────────────
 
