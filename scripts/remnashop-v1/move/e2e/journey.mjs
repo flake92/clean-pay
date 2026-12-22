@@ -56,71 +56,92 @@ async function customer(email) {
   };
   return { ask, overview, buy };
 }
+// RemnaShop 1.2 reads a 30 day plan as a calendar month, up to the last day of a shorter one.
+const monthAfter = (text) => {
+  const date = new Date(text), wanted = date.getUTCDate();
+  date.setUTCMonth(date.getUTCMonth() + 1);
+  if (date.getUTCDate() !== wanted) date.setUTCDate(0);
+  return date.getTime();
+};
 const selection = (rest) => ({ plan_id: 1, duration_days: 30, currency: "RUB", gateway_type: "YOOKASSA", payment_method: null, ...rest });
 const link = async (who, id) => (await who.ask(`/auth/v1/session/subscriptions/connect?subscription_id=${id}`)).url;
 
-const anna = await customer("anna@example.test");
-const [subscription] = (await anna.overview()).subscriptions;
-const before = await panelUser("shortanna");
-assert.equal(Date.parse(subscription.expire_at), Date.parse(before.expireAt));
-step("a moved customer signs in by e-mail and sees the panel's term");
+// Each customer is independent: one failure still shows how the others fare.
+const failures = [];
+const part = (name, run) => run().catch((error) => { failures.push(name); console.log(`FAIL ${name}:`, error); });
 
-assert.equal(await link(anna, subscription.id), before.subscriptionUrl);
-step("the connection link is the panel's own, unchanged by the move");
+await part("anna", async () => {
+  const anna = await customer("anna@example.test");
+  const [subscription] = (await anna.overview()).subscriptions;
+  const before = await panelUser("shortanna");
+  assert.equal(Date.parse(subscription.expire_at), Date.parse(before.expireAt));
+  step("a moved customer signs in by e-mail and sees the panel's term");
 
-await panel(token, "/hwid/devices", { hwid: "rehearsal-device-1", userId: before.id, platform: "iOS", deviceModel: "iPhone" });
-const devices = await anna.ask(`/auth/v1/session/subscriptions/devices?subscription_id=${subscription.id}`);
-assert.deepEqual([devices.total, devices.items[0].platform], [1, "iOS"]);
-step("the cabinet lists the device known to the panel");
+  assert.equal(await link(anna, subscription.id), before.subscriptionUrl);
+  step("the connection link is the panel's own, unchanged by the move");
 
-assert.equal(Number(await anna.buy(selection({ purchase_type: "RENEW", subscription_id: subscription.id }))), 270);
-const renewed = await until("renewal in the panel", async () => {
-  const user = await panelUser("shortanna");
-  return Date.parse(user.expireAt) > Date.parse(before.expireAt) && user;
+  await panel(token, "/hwid/devices", { hwid: "rehearsal-device-1", userId: before.id, platform: "iOS", deviceModel: "iPhone" });
+  const devices = await anna.ask(`/auth/v1/session/subscriptions/devices?subscription_id=${subscription.id}`);
+  assert.deepEqual([devices.total, devices.items[0].platform], [1, "iOS"]);
+  step("the cabinet lists the device known to the panel");
+
+  assert.equal(Number(await anna.buy(selection({ purchase_type: "RENEW", subscription_id: subscription.id }))), 270);
+  const renewed = await until("renewal in the panel", async () => {
+    const user = await panelUser("shortanna");
+    return Date.parse(user.expireAt) > Date.parse(before.expireAt) && user;
+  });
+  assert.equal(Date.parse(renewed.expireAt), monthAfter(before.expireAt));
+  assert.equal(renewed.id, before.id);
+  step("a paid renewal keeps her 10% discount and adds one calendar month in the panel");
+
+  await anna.ask("/auth/v1/session/subscriptions/reissue", { subscription_id: subscription.id });
+  const fresh = await until("new link", async () => {
+    const url = await link(anna, subscription.id);
+    return url !== before.subscriptionUrl && url;
+  });
+  assert.equal((await panelUser(new URL(fresh).pathname.split("/").at(-1))).id, before.id);
+  await assert.rejects(panelUser("shortanna"), { status: 404 });
+  step("a reissued link works and the old one is closed");
 });
-assert.equal(Date.parse(renewed.expireAt) - Date.parse(before.expireAt), 30 * day);
-assert.equal(renewed.id, before.id);
-step("a paid renewal keeps her 10% discount and adds exactly 30 days in the panel");
 
-await anna.ask("/auth/v1/session/subscriptions/reissue", { subscription_id: subscription.id });
-const fresh = await until("new link", async () => {
-  const url = await link(anna, subscription.id);
-  return url !== before.subscriptionUrl && url;
+await part("boris", async () => {
+  const boris = await customer("boris@example.test");
+  const [old] = (await boris.overview()).subscriptions;
+  const limits = await panelUser("shortboris");
+  await boris.buy(selection({ purchase_type: "CHANGE", subscription_id: old.id }));
+  const changed = await until("plan change in the panel", async () => {
+    const user = await panelUser("shortboris");
+    return user.trafficLimitBytes === 100 * 1024 ** 3 && user;
+  });
+  assert.deepEqual([limits.trafficLimitBytes, changed.id, changed.hwidDeviceLimit], [0, limits.id, 3]);
+  step("a paid plan change applies the new limits to the same panel user");
 });
-assert.equal((await panelUser(new URL(fresh).pathname.split("/").at(-1))).id, before.id);
-await assert.rejects(panelUser("shortanna"), { status: 404 });
-step("a reissued link works and the old one is closed");
 
-const boris = await customer("boris@example.test");
-const [old] = (await boris.overview()).subscriptions;
-const limits = await panelUser("shortboris");
-await boris.buy(selection({ purchase_type: "CHANGE", subscription_id: old.id }));
-const changed = await until("plan change in the panel", async () => {
-  const user = await panelUser("shortboris");
-  return user.trafficLimitBytes === 100 * 1024 ** 3 && user;
+await part("gleb", async () => {
+  const gleb = await customer("gleb@example.test");
+  assert.equal((await gleb.overview()).subscriptions.length, 0);
+  await gleb.ask("/auth/v1/session/promocode", { code: "GIFT-AAAA-BBBB-CCCC", subscription_id: null });
+  const [gift] = await until("gift", async () => {
+    const { subscriptions } = await gleb.overview();
+    return subscriptions.length === 1 && subscriptions;
+  });
+  const term = (Date.parse(gift.expire_at) - Date.now()) / day;
+  assert.ok(term > 364 && term < 366, `gift term ${term}`);
+  const giftUser = await panelUser(new URL(await link(gleb, gift.id)).pathname.split("/").at(-1));
+  assert.equal(Date.parse(giftUser.expireAt), Date.parse(gift.expire_at));
+  step("a gift bought in the old shop opens a year for its receiver");
 });
-assert.deepEqual([limits.trafficLimitBytes, changed.id, changed.hwidDeviceLimit], [0, limits.id, 3]);
-step("a paid plan change applies the new limits to the same panel user");
 
-const gleb = await customer("gleb@example.test");
-assert.equal((await gleb.overview()).subscriptions.length, 0);
-await gleb.ask("/auth/v1/session/promocode", { code: "GIFT-AAAA-BBBB-CCCC", subscription_id: null });
-const [gift] = await until("gift", async () => {
-  const { subscriptions } = await gleb.overview();
-  return subscriptions.length === 1 && subscriptions;
+await part("newcomer", async () => {
+  const newcomer = await customer("new@gmail.com");
+  await newcomer.buy(selection({ purchase_type: "NEW", subscription_id: null }));
+  const [bought] = await until("first purchase", async () => {
+    const { subscriptions } = await newcomer.overview();
+    return subscriptions.length === 1 && subscriptions;
+  });
+  assert.equal((await panelUser(new URL(await link(newcomer, bought.id)).pathname.split("/").at(-1))).status, "ACTIVE");
+  step("a new customer registers, pays and gets an active panel user");
 });
-const term = (Date.parse(gift.expire_at) - Date.now()) / day;
-assert.ok(term > 364 && term < 366, `gift term ${term}`);
-const giftUser = await panelUser(new URL(await link(gleb, gift.id)).pathname.split("/").at(-1));
-assert.equal(Date.parse(giftUser.expireAt), Date.parse(gift.expire_at));
-step("a gift bought in the old shop opens a year for its receiver");
 
-const newcomer = await customer("new@gmail.com");
-await newcomer.buy(selection({ purchase_type: "NEW", subscription_id: null }));
-const [bought] = await until("first purchase", async () => {
-  const { subscriptions } = await newcomer.overview();
-  return subscriptions.length === 1 && subscriptions;
-});
-assert.equal((await panelUser(new URL(await link(newcomer, bought.id)).pathname.split("/").at(-1))).status, "ACTIVE");
-step("a new customer registers, pays and gets an active panel user");
+if (failures.length) process.exit(1);
 console.log("ALL OK");
