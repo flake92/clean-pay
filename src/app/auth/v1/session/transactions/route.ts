@@ -7,9 +7,10 @@ import {
   readBoundedResponseText,
   loadNativeSession,
   nativeOrigin,
-  nativeSessionEnabled,
+  nativeCabinetReadSessionEnabled,
   readNativeSessionHandle,
   validateRequestSource,
+  nativeFeatureEnabled,
 } from "@/app/_composition/remnashop-v1-runtime";
 
 const secureHeaders = { "cache-control": "no-store" };
@@ -49,7 +50,7 @@ function pagination(url: string) {
 // An account's native read-only ledger view. Native IDs are not legacy order IDs;
 // no retry, refund, entitlement decision or upstream cookie leaves this route.
 export async function POST(request: Request) {
-  if (!nativeSessionEnabled() || process.env.CLEAN_PAY_V1_PAYMENT_HISTORY !== "true") return reply(404);
+  if (!nativeCabinetReadSessionEnabled() || !nativeFeatureEnabled(process.env, "PAYMENT_HISTORY")) return reply(404);
   if (!validateRequestSource({ headers: request.headers, trustedAppUrl: getEnv().publicAppUrl }).ok) return reply(403);
   const handle = readNativeSessionHandle(request);
   if (!handle) return reply(401);
@@ -88,7 +89,7 @@ export async function POST(request: Request) {
     if (result.page !== page || result.page_size !== size || result.items.length > maxCount
       || new Set(result.items.map(item => item.id)).size !== result.items.length) return reply(502);
     const after = await loadNativeSession(origin, handle);
-    if (!after || after.accessToken !== session.accessToken || after.userId !== session.userId
+    if (!after || after.userId !== session.userId
       || after.canonicalEmail !== session.canonicalEmail) return reply(401);
     return NextResponse.json(result, { headers: secureHeaders });
   } catch {

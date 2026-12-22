@@ -10,6 +10,7 @@ import {
   nativeCabinetReadSessionEnabled,
   readNativeSessionHandle,
   validateRequestSource,
+  nativeFeatureEnabled,
 } from "@/app/_composition/remnashop-v1-runtime";
 
 const secureHeaders = { "cache-control": "no-store" };
@@ -18,7 +19,7 @@ const reply = (status: number) => new NextResponse(null, { status, headers: secu
 // Base catalog only. Currency prices are estimates before gateway/actor quote;
 // a visible plan is not a checkout authorization or renewal recommendation.
 export async function POST(request: Request) {
-  if (!nativeCabinetReadSessionEnabled() || process.env.CLEAN_PAY_V1_BASE_CATALOG !== "true") return reply(404);
+  if (!nativeCabinetReadSessionEnabled() || !nativeFeatureEnabled(process.env, "BASE_CATALOG")) return reply(404);
   if (!validateRequestSource({ headers: request.headers, trustedAppUrl: getEnv().publicAppUrl }).ok) return reply(403);
   const handle = readNativeSessionHandle(request);
   if (!handle) return reply(401);
@@ -48,7 +49,7 @@ export async function POST(request: Request) {
     } catch { return reply(502); }
     if (!decoded.success) return reply(502);
     const after = await loadNativeSession(origin, handle);
-    if (!after || after.accessToken !== session.accessToken || after.userId !== session.userId
+    if (!after || after.userId !== session.userId
       || after.canonicalEmail !== session.canonicalEmail) return reply(401);
     return NextResponse.json(decoded.data, { headers: secureHeaders });
   } catch {

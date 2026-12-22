@@ -1,18 +1,24 @@
 import { createHash, randomBytes } from "node:crypto";
 import { isolatedReleaseCabinetEnabled, nativeEmailCodeEnabled } from "@/shared/edge/native-cabinet-preview";
+import { remnashopV1Enabled } from "@/shared/edge/remnashop-v1-mode";
+import { nativeFetch } from "./native-fetch";
 import { z } from "zod";
 import { redisCommand } from "@/backend/cache/redis";
 import { getEnv } from "@/backend/config/env";
-import { cancelUpstreamResponseBody, credentialedFetch, readBoundedResponseText } from "@/backend/integrations/http/upstream-http";
+import { cancelUpstreamResponseBody, readBoundedResponseText } from "@/backend/integrations/http/upstream-http";
 import { decryptKeyringSecret, encryptKeyringSecret } from "@/backend/security/crypto";
 
 export const nativeSessionCookie = "__Host-cleanpay-v1-session";
-export const nativeSessionCookieOptions = { secure: true, httpOnly: true, sameSite: "strict", path: "/" } as const;
+// Lax: a customer returning from a payment page or a mail link must stay signed in.
+// Every state-changing route checks the request Origin itself.
+export const nativeSessionCookieOptions = { secure: true, httpOnly: true, sameSite: "lax", path: "/" } as const;
 const token = z.string().regex(/^[A-Za-z0-9._~-]+$/u).max(8192);
 const cookie = token.max(2048);
 const recordSchema = z.object({
   accessToken: token, refresh: cookie, csrf: cookie,
-  userId: z.number().int().positive().safe(), canonicalEmail: z.string().max(255).email(),
+  userId: z.number().int().positive().safe(),
+  // null: the customer signed in with Telegram and has no e-mail yet.
+  canonicalEmail: z.string().max(255).email().nullable(),
   expiresAt: z.number().int().positive().safe(),
   deadline: z.number().int().positive().safe().optional(),
 }).strict();
@@ -20,6 +26,7 @@ const issuedSchema = z.object({ access_token: token, expires_in: z.number().int(
 type NativeSession = z.infer<typeof recordSchema>;
 const maxAccessLifetimeSeconds = 900;
 const refreshSessionSeconds = 3600;
+const v1SessionSeconds = 30 * 24 * 3600;
 const refreshWindowMs = 60000;
 
 export function nativeSessionEnabled() {
@@ -30,14 +37,15 @@ export function nativeSessionEnabled() {
 
 // The rest of the legacy preview still uses nativeSessionEnabled and stays closed.
 export function nativeCabinetReadSessionEnabled() {
-  return nativeSessionEnabled()
+  return remnashopV1Enabled(process.env) || nativeSessionEnabled()
     || (isolatedReleaseCabinetEnabled(process.env)
       && nativeEmailCodeEnabled(process.env)
       && process.env.CLEAN_PAY_V1_NATIVE_SESSION === "true");
 }
 
 export function nativeRefreshEnabled() {
-  return nativeSessionEnabled() && process.env.CLEAN_PAY_V1_NATIVE_REFRESH === "true";
+  return remnashopV1Enabled(process.env)
+    || (nativeSessionEnabled() && process.env.CLEAN_PAY_V1_NATIVE_REFRESH === "true");
 }
 
 export function nativeOrigin() {
@@ -83,7 +91,8 @@ export async function createNativeSession(
   if (!Number.isSafeInteger(expiresIn) || expiresIn < 1) throw new Error("Invalid native access lifetime");
   const accessSeconds = Math.min(maxAccessLifetimeSeconds, expiresIn);
   const refreshable = nativeRefreshEnabled();
-  const seconds = refreshable ? refreshSessionSeconds : accessSeconds;
+  const seconds = remnashopV1Enabled(process.env) ? v1SessionSeconds
+    : refreshable ? refreshSessionSeconds : accessSeconds;
   const handle = randomBytes(32).toString("hex");
   const key = recordKey(handle);
   const now = Date.now();
@@ -95,8 +104,29 @@ export async function createNativeSession(
   return { handle, seconds };
 }
 
+const pause = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms); });
+
+/** In v1 mode the server renews the 15-minute access token before anyone needs it. */
+async function renewIfDue(origin: URL, handle: string) {
+  const key = recordKey(handle);
+  const deadline = Date.now() + 6000;
+  for (;;) {
+    const envelope = await redisCommand(["GET", key]);
+    if (typeof envelope !== "string") return;
+    if (!envelope.startsWith("refreshing:")) {
+      const record = decode(envelope, key, origin);
+      if (!record || record.expiresAt - Date.now() > refreshWindowMs) return;
+      if (await refreshNativeSession(origin, handle) !== "busy") return;
+    }
+    // Another request is rotating the token; its result is ours too.
+    if (Date.now() >= deadline) return;
+    await pause(100);
+  }
+}
+
 export async function loadNativeSession(origin: URL, handle: string, consume = false) {
   if (!/^[a-f0-9]{64}$/u.test(handle)) return null;
+  if (!consume && remnashopV1Enabled(process.env)) await renewIfDue(origin, handle);
   const key = recordKey(handle);
   const envelope = await redisCommand([consume ? "GETDEL" : "GET", key]);
   const record = decode(envelope, key, origin);
@@ -122,7 +152,7 @@ export function readNativeCabinetCookies(headers: Headers) {
 }
 
 export async function closeNativeUpstreamSession(origin: URL, cookies: Pick<NativeSession, "refresh" | "csrf">) {
-  const logout = await credentialedFetch(new URL("/api/v1/auth/logout", origin), {
+  const logout = await nativeFetch(new URL("/api/v1/auth/logout", origin), {
     method: "POST", headers: cabinetHeaders(cookies), cache: "no-store", signal: AbortSignal.timeout(5000),
   });
   await cancelUpstreamResponseBody(logout);
@@ -157,17 +187,25 @@ export async function refreshNativeSession(origin: URL, handle: string) {
   const nonce = "refreshing:" + randomBytes(32).toString("hex");
   if (!await replace(key, current, nonce)) return "busy";
 
+  // RemnaShop accepts the previous token again for a short grace window, so an
+  // interrupted rotation is retried with it instead of signing the customer out.
+  const keepForRetry = async () => {
+    if (!remnashopV1Enabled(process.env)) return false;
+    try { return await replace(key, nonce, current); } catch { return false; }
+  };
   let latest: Pick<NativeSession, "refresh" | "csrf"> = record;
   let committed = false;
   let candidate: string | undefined;
   try {
     // Do not tie a rotating credential to the client's connection lifetime.
-    const response = await credentialedFetch(new URL("/api/v1/auth/refresh", origin), {
+    const response = await nativeFetch(new URL("/api/v1/auth/refresh", origin), {
       method: "POST", headers: cabinetHeaders(record), cache: "no-store", signal: AbortSignal.timeout(5000),
     });
     if (response.status !== 200) {
       await cancelUpstreamResponseBody(response);
-      return response.status === 401 || response.status === 403 ? "missing" : "upstream-error";
+      if (response.status === 401 || response.status === 403) return "missing";
+      committed = await keepForRetry();
+      return "upstream-error";
     }
     const cookies = readNativeCabinetCookies(response.headers);
     if (!cookies || cookies.refresh === record.refresh) {
@@ -184,6 +222,7 @@ export async function refreshNativeSession(origin: URL, handle: string) {
     committed = await replace(key, nonce, candidate);
     return committed ? "refreshed" : "missing";
   } catch {
+    if (latest === record) committed = await keepForRetry();
     return "upstream-error";
   } finally {
     if (!committed) {

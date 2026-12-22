@@ -12,6 +12,7 @@ import {
   readNativeSessionHandle,
   ServiceError,
   validateRequestSource,
+  nativeFeatureEnabled,
 } from "@/app/_composition/remnashop-v1-runtime";
 import { baseCatalog, currency, decimal } from "../catalog/schema";
 
@@ -52,9 +53,8 @@ async function upstreamError(response: Response, allowUnavailable = false) {
 export async function nativeQuote(request: Request, mode: "base" | "renewal" | "change") {
   const renewing = mode === "renewal";
   const changing = mode === "change";
-  const enabled = changing ? process.env.CLEAN_PAY_V1_CHANGE_QUOTE
-    : renewing ? process.env.CLEAN_PAY_V1_RENEWAL_QUOTE : process.env.CLEAN_PAY_V1_BASE_QUOTE;
-  if (!nativeCabinetReadSessionEnabled() || enabled !== "true") return reply(404);
+  const feature = changing ? "CHANGE_QUOTE" : renewing ? "RENEWAL_QUOTE" : "BASE_QUOTE";
+  if (!nativeCabinetReadSessionEnabled() || !nativeFeatureEnabled(process.env, feature)) return reply(404);
   if (!validateRequestSource({ headers: request.headers, trustedAppUrl: getEnv().publicAppUrl }).ok) return reply(403);
   const handle = readNativeSessionHandle(request);
   if (!handle) return reply(401);
@@ -72,7 +72,7 @@ export async function nativeQuote(request: Request, mode: "base" | "renewal" | "
     if (!session) return reply(401);
     const stillCurrent = async () => {
       const current = await loadNativeSession(origin, handle);
-      return current?.accessToken === session.accessToken && current.userId === session.userId
+      return current?.userId === session.userId
         && current.canonicalEmail === session.canonicalEmail;
     };
     await assertRateLimit({ action: changing ? "v1_change_quote" : renewing ? "v1_renewal_quote" : "v1_base_quote", sessionId: String(session.userId), limit: 20, windowSeconds: 60 });

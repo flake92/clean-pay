@@ -52,7 +52,7 @@ export async function POST(request: Request) {
     const response = await credentialedFetch(new URL("/api/v1/auth/email/code", origin), {
       method: "POST", headers: { "content-type": "application/json" }, cache: "no-store",
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(nativeRequestCodeTimeoutMs)]),
-      body: JSON.stringify({ email: input.email, captcha_token: input.captchaToken, ...(ref ? {ref} : {}) }),
+      body: JSON.stringify({ email: input.email, locale: "ru", captcha_token: input.captchaToken, ...(ref ? {ref} : {}) }),
     });
     await cancelUpstreamResponseBody(response);
     if (response.status !== 204) return reply(502);
