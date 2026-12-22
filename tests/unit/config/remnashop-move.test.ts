@@ -48,6 +48,12 @@ it.each(["pg_dump", "pg_restore", "legacy_guard"])("stops at a failed %s", (step
   expect(calls().trimEnd().split("\n").at(-1)).toContain(step);
 });
 
+it("changes nothing when the new shop cannot reach the database", () => {
+  const { run, calls } = stand("create_connection");
+  expect(run().stderr).toContain("cannot reach the database");
+  expect(calls()).not.toMatch(/pg_dump|CREATE DATABASE/u);
+});
+
 it("refuses a stack that would open the original database and unsafe names", () => {
   expect(stand().run({ MOVE_TARGET_DB: "other" }).stderr).toContain("DATABASE_NAME=other");
   expect(stand().run({ MOVE_TARGET_DB: "remnashop" }).stderr).toContain("must differ");
@@ -61,4 +67,16 @@ it("keeps the bridge transactional and guarded", () => {
   expect(sql.trimEnd().endsWith("COMMIT;")).toBe(true);
   expect(sql).toMatch(/IS DISTINCT FROM '[0-9a-f]{32}'/u);
   expect(sql.indexOf("BRIDGE_BLOCKED")).toBeLessThan(sql.indexOf("DROP TABLE"));
+});
+
+it("names the accounts whose e-mail would open an empty cabinet", () => {
+  const { run, calls } = stand();
+  expect(run({}, "accounts").stderr).toContain("CLEANPAY_DB_CONTAINER");
+  const script = readFileSync("scripts/remnashop-v1/move/move.sh", "utf8");
+  const accounts = script.slice(script.indexOf("  accounts)"), script.indexOf("  *) fail"));
+  expect(accounts).toContain("CREATE TEMP TABLE");
+  expect(accounts).not.toMatch(/\b(UPDATE|DELETE|DROP|INSERT)\b/u);
+  // The stand has no moved database: nothing may be read from CleanPay before that is known.
+  expect(run({ CLEANPAY_DB_CONTAINER: "clean" }, "accounts").stderr).toContain("run the move first");
+  expect(calls()).not.toContain("WebUser");
 });

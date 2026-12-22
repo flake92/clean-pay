@@ -17,6 +17,12 @@ END $$;
 UPDATE users SET marketing_opt_out = true FROM remnashop_fork_archive.users old
 WHERE old.id = users.id AND users.telegram_id IS NULL AND NOT old.email_news_enabled;
 
+-- 1.2 starts with every cabinet sign-in switched off and unknown mail domains refused.
+-- CleanPay customers come in by e-mail or Telegram, from any mailbox, as before.
+-- The mail server and the bot token are entered in the dashboard: they were never in the database.
+INSERT INTO cabinet_auth_settings (id, email_enabled, telegram_enabled, telegram_deeplink_enabled, restrict_email_domains)
+SELECT 1, true, true, true, false WHERE NOT EXISTS (SELECT FROM cabinet_auth_settings);
+
 DROP TABLE IF EXISTS remnashop_fork_archive.verification;
 CREATE TABLE remnashop_fork_archive.verification (severity text NOT NULL, code text NOT NULL, ref text NOT NULL);
 INSERT INTO remnashop_fork_archive.verification

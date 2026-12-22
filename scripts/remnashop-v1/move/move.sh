@@ -52,6 +52,10 @@ case "${1:-}" in
     exists "$target_db" && fail "$target_db already exists: a move was already made or interrupted"
     [[ $(query postgres "SELECT count(*) FROM pg_stat_activity WHERE datname = '$source_db'") == 0 ]] \
       || fail "$source_db is in use: stop the old shop and CleanPay first, leave only the database running"
+    # The fork keeps its database on a network of its own; the new shop must reach it by name.
+    (cd "$stack" && docker compose run --rm --no-deps --entrypoint python remnashop -c \
+      'import os,socket; socket.create_connection((os.environ.get("DATABASE_HOST","remnashop-db"), int(os.environ.get("DATABASE_PORT","5432"))), 5)') \
+      || fail "the new shop cannot reach the database: connect it to the new shop's network, see the instructions. Nothing was changed"
     mkdir -p "$backup_dir"; file="$backup_dir/$source_db-$(date -u +%Y%m%dT%H%M%SZ).dump"
     say "Saving $file"; dump "$file"; sha256sum "$file" >"$file.sha256"
     say "Building $target_db"
@@ -64,5 +68,23 @@ case "${1:-}" in
       || fail "the result is incomplete; do not start the new shop. The original is unchanged"
     say "Moved. Start RemnaShop 1.2, then CleanPay with CLEAN_PAY_REMNASHOP_API=v1."
     ;;
-  *) fail "usage: move.sh check | run" ;;
+  accounts)
+    # Read only. An e-mail known to CleanPay but not to the shop would open a new, empty account.
+    clean_container=${CLEANPAY_DB_CONTAINER:?set CLEANPAY_DB_CONTAINER to the CleanPay PostgreSQL container}
+    clean_user=${CLEANPAY_DB_USER:-clean_pay}; clean_db=${CLEANPAY_DB_NAME:-clean_pay}
+    exists "$target_db" || fail "$target_db does not exist: run the move first"
+    list=$(mktemp); trap 'rm -f "$list"' EXIT
+    docker exec -i "$clean_container" psql -XAtq -v ON_ERROR_STOP=1 -U "$clean_user" -d "$clean_db" -c \
+      "COPY (SELECT \"remnashopUserId\", lower(btrim(email)) FROM \"WebUser\" WHERE \"remnashopUserId\" ~ '^[0-9]{1,9}\$' AND email IS NOT NULL AND \"emailVerified\") TO STDOUT" >"$list" \
+      || fail "cannot read the CleanPay accounts"
+    found=$({ echo 'CREATE TEMP TABLE clean (id integer, email text); COPY clean FROM STDIN;'; cat "$list"; echo '\.'
+      echo "SELECT CASE WHEN u.id IS NULL THEN 'no account in the shop' WHEN u.email IS NULL THEN 'e-mail missing in the shop'
+        ELSE 'another e-mail in the shop' END || ': user ' || c.id
+        FROM clean c LEFT JOIN users u ON u.id = c.id WHERE u.id IS NULL OR u.email IS DISTINCT FROM c.email ORDER BY 1;"
+    } | in_db psql -XAtq -v ON_ERROR_STOP=1 -U "$db_user" -d "$target_db") || fail "cannot compare the accounts"
+    say "Compared $(wc -l <"$list") CleanPay accounts"
+    [[ -z $found ]] || { printf '%s\n' "$found"; fail "set these e-mails in the RemnaShop dashboard before opening the cabinet"; }
+    say "Every confirmed e-mail opens the same account."
+    ;;
+  *) fail "usage: move.sh check | run | accounts" ;;
 esac
