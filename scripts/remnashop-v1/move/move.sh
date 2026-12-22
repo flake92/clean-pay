@@ -20,7 +20,7 @@ for name in "$source_db" "$target_db" "$db_user"; do
   [[ $name =~ ^[a-z_][a-z0-9_]{0,50}$ ]] || fail "unsupported name: $name"
 done
 [[ $source_db != "$target_db" && $source_db != "$check_db" ]] || fail "the target must differ from the original"
-[[ $accept =~ ^[a-z_,]*$ ]] || fail "MOVE_ACCEPT is a comma separated list of codes"
+[[ $accept =~ ^[a-z0-9_:,]*$ ]] || fail "MOVE_ACCEPT is a comma separated list of codes or code:id"
 
 in_db() { docker exec -i "$db_container" "$@"; }
 query() { in_db psql -XAtq -v ON_ERROR_STOP=1 -U "$db_user" -d "$1" -c "$2"; }
@@ -61,6 +61,8 @@ case "${1:-}" in
     say "Building $target_db"
     copy_and_bridge "$target_db" "$file" || fail "stopped; the original is unchanged. Drop $target_db before another run"
     say "Migrating with RemnaShop 1.2"
+    # RemnaShop leaves this note after a failure and then refuses to try again; it spoke of a database dropped since.
+    rm -f -- "$stack/backups/legacy-migration-failed.txt"
     (cd "$stack" && docker compose run --rm --no-deps --entrypoint python remnashop -m app.cli.legacy_guard) \
       || fail "RemnaShop refused; the original is unchanged. Fix the cause and drop $target_db before another run"
     say "Comparing the result"
