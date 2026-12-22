@@ -7,11 +7,17 @@
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-23
+
 ### Исправлено
 
 - Чат поддержки Chatwoot снова открывается в кабинете RemnaShop 1.2. Проверка
   владельца чата обращалась к прежнему входу и получала 404, поэтому чат не
   подключался. Оператор снова видит подписку и последние платежи клиента.
+
+### Изменено
+
+- Скриншоты в README показывают кабинет и вход RemnaShop 1.2.
 
 ## [0.7.3] - 2026-12-23
 
@@ -996,7 +1002,8 @@ Enter (`main`).
 - Если внешняя интеграция неофициально вызывала `/api/bff/*`, её нужно перевести на
   поддерживаемые внешние controllers; браузерные BFF-контракты больше не существуют.
 
-[Unreleased]: https://github.com/flake92/clean-pay/compare/v0.7.3...HEAD
+[Unreleased]: https://github.com/flake92/clean-pay/compare/v0.7.4...HEAD
+[0.7.4]: https://github.com/flake92/clean-pay/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/flake92/clean-pay/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/flake92/clean-pay/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/flake92/clean-pay/compare/v0.7.0...v0.7.1
