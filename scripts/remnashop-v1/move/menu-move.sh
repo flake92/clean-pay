@@ -291,8 +291,20 @@ mv_write_stack() {
     rm -f -- "$tmp"
     ok "docker-compose.yml RemnaShop $MV_VERSION"
   fi
-  # Without this file Compose may recreate the network the panel is on.
-  printf 'networks:\n  remnawave-network: !override\n    name: remnawave-network\n    external: true\n' > "$dir/docker-compose.override.yml"
+  # Without this file Compose may recreate the network the panel is on. The database and Redis are the old shop's.
+  cat > "$dir/docker-compose.override.yml" <<'EOF'
+networks:
+  remnawave-network: !override
+    name: remnawave-network
+    external: true
+volumes:
+  remnashop-db-data: !override
+    name: remnashop-db-data
+    external: true
+  remnashop-redis-data: !override
+    name: remnashop-redis-data
+    external: true
+EOF
   if [ -f "$dir/.env" ]; then ok "$dir/.env уже есть — оставляю"
   else mv_write_env "$dir"; ok "$dir/.env — ключи и адреса из прежнего магазина, новые секреты созданы"
   fi
@@ -468,7 +480,8 @@ mv_step_data() {
     docker exec remnashop-redis sh -c 'exec valkey-cli ${REDIS_PASSWORD:+-a "$REDIS_PASSWORD"} --no-auth-warning -n "$1" flushdb' sh "$redis" >/dev/null \
       || warn 'Не удалось очистить номер Redis нового магазина.'
   fi
-  mv_script run || die 'Данные не перенесены. Старая база не изменена. Причина — выше; исправьте её и продолжите или откатите переезд.'
+  # RemnaShop's own "next steps" are for a move by hand: here the menu does them.
+  mv_script run 2>&1 | tee "$(mv_work)/move.log" | sed '/^Next steps:/,/Delete old-version data/d' || die 'Данные не перенесены. Старая база не изменена. Причина — выше; исправьте её и продолжите или откатите переезд.'
 }
 
 mv_step_emails() {
@@ -500,7 +513,7 @@ mv_step_shop() {
       elif printf '%s' "${answer:-}" | grep 'already registered' >/dev/null; then
         mv_set OWNER 1; note 'Владелец уже зарегистрирован — введите его логин и пароль.'; continue
       else
-        warn "Не принято: $(printf '%s' "${answer:-логин пустой или пароли не совпали}" | grep -v 'level=' | tail -n 1)"
+        warn "Не принято: $(printf '%s' "${answer:-логин пустой или пароли не совпали}" | grep -vE 'level=|WARN|the owner was not registered' | tail -n 1)"
         ask_yes_no 'Попробовать ещё раз?' yes || die 'Владелец не зарегистрирован. Регистрация закрыта снаружи; продолжите переезд, когда будете готовы.'
         continue
       fi
