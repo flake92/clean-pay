@@ -23,6 +23,19 @@ WHERE old.id = users.id AND users.telegram_id IS NULL AND NOT old.email_news_ena
 INSERT INTO cabinet_auth_settings (id, email_enabled, telegram_enabled, telegram_deeplink_enabled, restrict_email_domains)
 SELECT 1, true, true, true, false WHERE NOT EXISTS (SELECT FROM cabinet_auth_settings);
 
+-- 1.2 leaves only Stars in the bot. Whatever the fork offered there stays on offer.
+UPDATE payment_gateways n SET telegram_enabled = true FROM remnashop_fork_archive.payment_gateways o
+WHERE o.id = n.id AND o.is_active AND NOT o.web_only AND NOT n.telegram_enabled;
+
+-- The fork put one address of the shop's on every YooKassa receipt. 1.2 keeps it in the shop
+-- settings, and without it the bot asks each customer for an e-mail before paying.
+-- A missing row reads as 3 subscriptions, a row without the number as unlimited.
+INSERT INTO shop_settings (id, max_active_subscriptions, payment_email)
+SELECT 1, 3, btrim(o.settings->>'customer') FROM remnashop_fork_archive.payment_gateways o
+WHERE o.type::text = 'YOOKASSA' AND o.is_active AND length(o.settings->>'customer') <= 320
+  AND btrim(o.settings->>'customer') ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'
+ON CONFLICT (id) DO UPDATE SET payment_email = coalesce(shop_settings.payment_email, excluded.payment_email);
+
 -- Days earned but still waiting for a paid plan: 1.2 skips such rewards, though its bonus balance
 -- works the same way, the customer adds the days to a plan once there is one.
 WITH moved AS (
@@ -110,8 +123,8 @@ SELECT 'warning', 'gateway_disabled', o.type::text
 FROM remnashop_fork_archive.payment_gateways o LEFT JOIN payment_gateways n ON n.id = o.id
 WHERE o.is_active AND NOT coalesce(n.is_active, false)
 UNION ALL
--- The bot stops offering everything but Stars; in 1.2 this is a per-gateway switch.
-SELECT 'warning', 'gateway_left_bot', o.type::text
+-- Nothing the fork offered in the bot may drop out of it.
+SELECT 'error', 'gateway_left_bot', o.type::text
 FROM remnashop_fork_archive.payment_gateways o JOIN payment_gateways n ON n.id = o.id
 WHERE o.is_active AND NOT o.web_only AND NOT n.telegram_enabled;
 

@@ -140,9 +140,19 @@ async def main(source: str) -> None:
         except ValidationError:
             taken = False
         assert await db.fetchval("SELECT remnashop_fork_archive.usable($1)", address) == taken, (address, taken)
+    # The bot keeps what the fork sold through, and still asks nobody for an e-mail.
+    bot = {row["type"] for row in await db.fetch("SELECT type::text FROM payment_gateways WHERE is_active AND telegram_enabled")}
+    assert bot == {"TELEGRAM_STARS", "YOOKASSA"}, bot
+    assert await db.fetchval("SELECT cabinet_enabled FROM payment_gateways WHERE type = 'YOOKASSA'")
+    shop = await db.fetchrow("SELECT max_active_subscriptions, payment_email FROM shop_settings")
+    assert tuple(shop) == (3, "shop@example.test"), shop
     await devices(db)
     await db.close()
     print("ok   moved")
+    db = await move(source, extra="UPDATE payment_gateways SET web_only = true, settings = settings::jsonb - 'customer' WHERE type = 'YOOKASSA';")
+    assert not await db.fetchval("SELECT telegram_enabled FROM payment_gateways WHERE type = 'YOOKASSA'")
+    assert await db.fetchval("SELECT count(*) FROM shop_settings") == 0
+    await db.close()
 
     paid = ("UPDATE transactions SET fulfillment_status = 'MANUAL_REQUIRED', fulfillment_completed_at = NULL,"
             " fulfillment_last_error = 'X' WHERE id = 2;")

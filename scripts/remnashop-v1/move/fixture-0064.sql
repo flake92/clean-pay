@@ -9,7 +9,8 @@ VALUES ('RUB', '{"mode":"PUBLIC","payments_allowed":true,"registration_allowed":
   '{}', '{"enable":true,"level":1,"accrual_strategy":"ON_FIRST_PAYMENT","reward":{"type":"EXTRA_DAYS","strategy":"AMOUNT","config":{"1":5}}}', '{}', '{}', '{}');
 INSERT INTO payment_gateways (id, order_index, type, currency, is_active, settings, web_only) VALUES
   (1, 1, 'TELEGRAM_STARS', 'XTR', true, '{}', false),
-  (2, 2, 'YOOKASSA', 'RUB', true, '{"shop_id":"100","api_key":"test_key","customer":"shop@example.test","vat_code":1}', true);
+  (2, 2, 'YOOKASSA', 'RUB', true, '{"shop_id":"100","api_key":"test_key","customer":"shop@example.test","vat_code":1}', false),
+  (3, 3, 'CRYPTOPAY', 'USD', true, '{"api_key":"1:test"}', true);
 
 INSERT INTO users (id, telegram_id, username, email, is_email_verified, name, auth_type, password_hash, role, language, referral_code, points, personal_discount, purchase_discount, is_blocked, is_bot_blocked, is_rules_accepted, is_trial_available, token_version) VALUES
   (1, 1000, 'owner', NULL, false, 'Владелец', 'TELEGRAM', NULL, 'OWNER', 'RU', 'own001', 0, 0, 0, false, false, true, false, 0),
