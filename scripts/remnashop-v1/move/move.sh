@@ -61,6 +61,8 @@ case "${1:-}" in
     say "Building $target_db"
     copy_and_bridge "$target_db" "$file" || fail "stopped; the original is unchanged. Drop $target_db before another run"
     say "Migrating with RemnaShop 1.2"
+    # RemnaShop leaves this note after a failure and then refuses to try again; it spoke of a database dropped since.
+    rm -f -- "$stack/backups/legacy-migration-failed.txt"
     (cd "$stack" && docker compose run --rm --no-deps --entrypoint python remnashop -m app.cli.legacy_guard) \
       || fail "RemnaShop refused; the original is unchanged. Fix the cause and drop $target_db before another run"
     say "Comparing the result"

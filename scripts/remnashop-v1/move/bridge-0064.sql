@@ -162,6 +162,12 @@ END $$;
 UPDATE transactions SET purchase_type = 'NEW',
   plan_snapshot = plan_snapshot || jsonb_build_object('id', -1, 'name', (plan_snapshot ->> 'name') || ' (подарок)')
 WHERE purchase_type = 'GIFT';
+-- Plans remembered before 15 November 2025 lack the traffic reset rule, and 1.2 stops on the first of them.
+-- The subscription itself knows it; for an order the fork reads the absence as NO_RESET.
+UPDATE subscriptions SET plan_snapshot = plan_snapshot || jsonb_build_object('traffic_limit_strategy', traffic_limit_strategy)
+WHERE NOT plan_snapshot ? 'traffic_limit_strategy';
+UPDATE transactions SET plan_snapshot = plan_snapshot || '{"traffic_limit_strategy": "NO_RESET"}'
+WHERE NOT plan_snapshot ? 'traffic_limit_strategy';
 -- No provider page lives this long; left open it would count as an unpaid order.
 UPDATE transactions SET status = 'CANCELED' WHERE status = 'PENDING' AND created_at <= now() - interval '24 hours';
 -- 1.2 signs in whoever owns the mailbox. An address its owner never confirmed must

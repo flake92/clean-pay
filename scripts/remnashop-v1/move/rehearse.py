@@ -142,6 +142,13 @@ async def main(source: str) -> None:
     assert await db.fetchval("SELECT bonus_days FROM users WHERE id = 2") == 5
     await db.close()
     await refused(source, "owed_reward", extra=unreached % "EXTRA_DAYS_AMBIGUOUS_READTIMEOUT")
+    # Plans remembered before November 2025 have no traffic reset rule.
+    ancient = ("UPDATE subscriptions SET plan_snapshot = plan_snapshot - 'traffic_limit_strategy' - 'tag' - 'external_squad';"
+               " UPDATE transactions SET plan_snapshot = plan_snapshot - 'traffic_limit_strategy';")
+    db = await move(source, extra=ancient)
+    rules = [row[0] for row in await db.fetch("SELECT plan_snapshot ->> 'traffic_limit_strategy' FROM subscriptions ORDER BY id")]
+    assert rules == ["MONTH", "NO_RESET"], rules
+    await db.close()
     await refused(source, "open_order", extra="UPDATE transactions SET created_at = now() WHERE id = 4;")
     await refused(source, "owed_reward", extra="UPDATE referral_rewards SET state = 'MANUAL_REQUIRED', is_issued = false, issued_at = NULL;")
     await refused(source, "shared_mailbox: 2", extra="UPDATE users SET email = 'g.leb@gmail.com' WHERE id = 5; UPDATE users SET email = 'gleb+x@googlemail.com' WHERE id = 3;")
