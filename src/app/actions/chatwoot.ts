@@ -1,6 +1,7 @@
 "use server";
 
 import { loadChatwootSupportContext } from "@/application/support/load-chatwoot-context";
+import type { ChatwootIdentityVerification } from "@/application/models/chatwoot";
 import { verifyChatwootIdentity } from "@/application/support/verify-chatwoot-identity";
 import { productionChatwootContextGateway } from "@/app/_composition/session-gateways";
 import {
@@ -55,7 +56,9 @@ export async function loadChatwootSupportContextAction(expectedUserId: string) {
   }
 }
 
-export async function verifyChatwootIdentityAction(expectedUserId: string) {
+export async function verifyChatwootIdentityAction(
+  expectedUserId: string,
+): Promise<ChatwootIdentityVerification> {
   if (
     typeof expectedUserId !== "string"
     || expectedUserId.length === 0

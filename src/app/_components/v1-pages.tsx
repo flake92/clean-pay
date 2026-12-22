@@ -5,15 +5,17 @@ import { connection } from "next/server";
 import type { ReactNode } from "react";
 
 import { createChatwootWidgetConfig } from "@/app/_composition/support-runtime";
+import { supportChatUserId } from "@/app/_composition/native-support-chat";
 import { getEnv, loadNativeSession, nativeOrigin, readNativeSessionHandle } from "@/app/_composition/remnashop-v1-runtime";
 import { loadNativeSignInMethods } from "@/app/auth/v1/email/load-native-email-availability";
 import { AuthShell } from "@/frontend/components/auth-shell";
 import { SupportChatFloatingButton } from "@/frontend/components/chatwoot-open-button";
 import { SupportChatSessionBoundary } from "@/frontend/components/chatwoot-session-context";
-import { SupportChatGuestBoundary, SupportChatRuntime } from "@/frontend/components/chatwoot-widget";
+import { SupportChatGuestBoundary } from "@/frontend/components/chatwoot-widget";
 import { V1Cabinet } from "./v1/v1-cabinet";
 import { V1Login } from "./v1/v1-login";
 import { V1PaymentResult } from "./v1/v1-payment-result";
+import { V1SupportChat } from "./v1/v1-support-chat";
 import { normalizePlanCode, normalizeSubscriptionId } from "@/shared/edge/remnashop-v1-route-policy";
 import { getBranding } from "@/shared/branding";
 
@@ -40,7 +42,7 @@ export async function V1Shell({ title, children, session }: {
   const current = session === undefined ? await currentSession() : session;
   const owner = current === "unknown" ? null : current;
   const chatwoot = createChatwootWidgetConfig(owner && {
-    userId: `remnashop-${owner.userId}`, email: owner.canonicalEmail, emailVerified: owner.canonicalEmail !== null,
+    userId: supportChatUserId(owner.userId), email: owner.canonicalEmail, emailVerified: owner.canonicalEmail !== null,
     telegramId: null, telegramUsername: null, fullName: null, displayName: null,
   });
   return (
@@ -58,7 +60,7 @@ export async function V1Shell({ title, children, session }: {
           {children}
         </main>
       </div>
-      {chatwoot ? <><SupportChatRuntime config={chatwoot} /><SupportChatFloatingButton /></> : <SupportChatGuestBoundary />}
+      {chatwoot ? <><V1SupportChat config={chatwoot} /><SupportChatFloatingButton /></> : <SupportChatGuestBoundary />}
     </SupportChatSessionBoundary>
   );
 }

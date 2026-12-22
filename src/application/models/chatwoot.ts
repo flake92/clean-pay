@@ -22,3 +22,10 @@ export type ChatwootSupportContext = {
   customAttributes: Record<string, string>;
   managedLabels: ChatwootManagedLabel[];
 };
+
+export type ChatwootIdentityVerification =
+  | "confirmed"
+  | "pending"
+  | "rejected"
+  | "reset_required"
+  | "refresh_required";

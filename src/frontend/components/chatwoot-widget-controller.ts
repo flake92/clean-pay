@@ -7,6 +7,7 @@ import {
   verifyChatwootIdentityAction,
 } from "@/app/actions/chatwoot";
 import type {
+  ChatwootIdentityVerification,
   ChatwootSupportContext,
   ChatwootWidgetConfig,
 } from "@/application/models/chatwoot";
@@ -59,6 +60,9 @@ export function useChatwootWidgetController(
   loadSupportContext: (
     config: ChatwootWidgetConfig,
   ) => Promise<ChatwootSupportContext | null> = loadProductionSupportContext,
+  verifyIdentity: (
+    expectedUserId: string,
+  ) => Promise<ChatwootIdentityVerification> = verifyChatwootIdentityAction,
 ) {
   useEffect(() => {
     let active = true;
@@ -193,10 +197,10 @@ export function useChatwootWidgetController(
         );
         identityProbesInFlight.add(attemptId);
         void (async () => {
-          let result: Awaited<ReturnType<typeof verifyChatwootIdentityAction>> = "pending";
+          let result: ChatwootIdentityVerification = "pending";
 
           try {
-            result = await verifyChatwootIdentityAction(config.user.identifier);
+            result = await verifyIdentity(config.user.identifier);
           } catch {
             // The existing bounded attempt timer owns transient probe failure.
           } finally {
@@ -583,8 +587,7 @@ export function useChatwootWidgetController(
       // AppShell is a page-level wrapper. Do not reset here: ordinary client
       // navigation between authenticated pages may unmount this component.
     };
-  }, [config, loadSupportContext]);
-
+  }, [config, loadSupportContext, verifyIdentity]);
 }
 
 export function useChatwootGuestBoundaryController() {

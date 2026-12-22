@@ -1,11 +1,5 @@
+import type { ChatwootIdentityVerification } from "@/application/models/chatwoot";
 import type { ChatwootIdentityGateway } from "@/application/support/ports/chatwoot-identity";
-
-export type ChatwootIdentityVerification =
-  | "confirmed"
-  | "pending"
-  | "rejected"
-  | "reset_required"
-  | "refresh_required";
 
 export async function verifyChatwootIdentity(
   gateway: ChatwootIdentityGateway,
