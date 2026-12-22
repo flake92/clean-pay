@@ -1,8 +1,8 @@
-"""Carries the fork's mail, captcha and bot settings into RemnaShop 1.2 through its own API.
+"""Carries the fork's shop, mail, captcha and bot settings into RemnaShop 1.2 through its own API.
 
 Runs inside the new shop's container. Standard input: the owner's login, the
-password, what to carry (mail, captcha, bot), then KEY=value lines. Secrets are
-never printed.
+password, what to carry (shop, mail, captcha, bot), then KEY=value lines. Secrets are
+never printed. OLD_SHOP holds the fork's menu and backup settings as JSON.
 """
 
 import http.client
@@ -50,6 +50,47 @@ def mail(env: dict[str, str], old: str, new: str) -> dict[str, Any]:
         "from_name": env.get(f"{old}FROM_NAME"),
     }
     return {f"{new}{key}": value for key, value in profile.items() if value}
+
+
+# The bot's texts live under keys; these are the ones this program owns, so a repeat replaces them.
+BUTTON_KEY = "msg-dialog-custom-fork-"
+PLACEHOLDER = "btn-test"
+
+
+def menu_buttons(old: list[dict[str, Any]], first_row: int) -> tuple[list[dict[str, Any]], dict[str, str], list[str]]:
+    """The fork's own menu buttons for 1.2, their labels, and the labels of those it cannot hold."""
+    buttons: list[dict[str, Any]] = []
+    labels: dict[str, str] = {}
+    left: list[str] = []
+    for item in sorted(old, key=lambda value: value.get("index") or 0):
+        label = str(item.get("text") or "").strip()
+        active = bool(item.get("is_active"))
+        if not label or label == PLACEHOLDER:
+            continue
+        url = str(item.get("payload") or "").strip()
+        # A brace is markup in 1.2's texts and a variable in its links.
+        if item.get("type") not in {"URL", "WEB_APP"} or not url or "{" in label + url or "}" in label + url:
+            if active:
+                left.append(label)
+            continue
+        role = item.get("required_role") or 1
+        key = f"{BUTTON_KEY}{len(buttons) + 1}"
+        color = str(item.get("color") or "").lower()
+        labels[key] = label
+        buttons.append({
+            "row": first_row + len(buttons),
+            "column": 0,
+            "text_key": key,
+            "link_type": item["type"].lower(),
+            "url_value": url,
+            "style": color if color in {"primary", "success", "danger"} else None,
+            "visibility_condition": None if role <= 1 else "is_owner" if role >= 5 else "is_staff",
+            # 1.2 cannot show a button to subscribers only; showing it to everybody is not ours to decide.
+            "is_hidden": not active or bool(item.get("subscribers_only")),
+        })
+        if active and item.get("subscribers_only"):
+            left.append(label)
+    return buttons, labels, left
 
 
 def call(method: str, path: str, body: Any = None, token: str = "") -> tuple[int, Any]:
@@ -102,7 +143,59 @@ def main() -> int:
         print(f"failed {name} ({code}) {reason(result)}")
         return False
 
+    def shop() -> None:
+        try:
+            old = json.loads(env.get("OLD_SHOP") or "{}")
+        except ValueError:
+            old = {}
+        support = {"support_telegram": env.get("BOT_SUPPORT_USERNAME"), "timezone": env.get("SHOP_TIMEZONE")}
+        for key, value in support.items():
+            # One at a time: a refused one must not take the other with it.
+            if value:
+                save(key.replace("_", "-"), "PATCH", "/settings/shop", {key: value})
+        backup = old.get("backup") or {}
+        if backup.get("enabled"):
+            save("backup", "PATCH", "/backups/settings", {
+                "enabled": True,
+                "interval_hours": min(max(int(backup.get("interval_hours") or 24), 1), 8760),
+                "max_files": min(max(int(backup.get("max_files") or 7), 1), 365),
+            })
+        code, answer = call("GET", "/dialogs/windows", None, token)
+        window = next((w for w in answer.get("items", []) if w.get("key") == "menu.main"), None) if code == 200 else None
+        if window is None:
+            menu_buttons_failed(code)
+            return
+        fields = ("row", "column", "text_key", "link_type", "style", "visibility_condition",
+                  "action_key", "target_window_key", "url_value", "is_hidden")
+        kept = [{f: b.get(f) for f in fields} for b in window["buttons"] if not b["text_key"].startswith(BUTTON_KEY)]
+        added, labels, left = menu_buttons((old.get("menu") or {}).get("buttons") or [], max((b["row"] for b in kept), default=-1) + 1)
+        for label in left:
+            print(f"left button {label}")
+        if not added:
+            return
+        code, locales = call("GET", "/settings/locales", None, token)
+        if code != 200:
+            menu_buttons_failed(code)
+            return
+        # Hidden until every label is in place: a new button starts as the word "Button".
+        waiting = [{**b, "is_hidden": True} for b in added]
+        path = "/dialogs/windows/menu.main/buttons"
+        if not save("buttons", "PUT", path, {"buttons": kept + waiting}):
+            return
+        for locale in locales["active"]:
+            for key, label in labels.items():
+                if not save(f"label {key[len(BUTTON_KEY):]} {locale}", "PUT", f"/dialogs/text/{locale}/{key}", {"value": label}):
+                    return
+        save("buttons-shown", "PUT", path, {"buttons": kept + added})
+
+    def menu_buttons_failed(code: int) -> None:
+        nonlocal failed
+        failed = 1
+        print(f"failed buttons ({code})")
+
     parts = wanted.split(",")
+    if "shop" in parts:
+        shop()
     if "mail" in parts:
         profile = mail(env, "EMAIL_", "") | mail(env, "BULK_EMAIL_", "bulk_")
         if "host" not in profile:

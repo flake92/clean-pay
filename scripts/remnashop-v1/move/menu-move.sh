@@ -519,6 +519,16 @@ mv_step_emails() {
 }
 
 # The owner's password lives only in this process.
+# What the fork kept in its database and environment, and 1.2 keeps in its dashboard.
+mv_old_shop() {
+  local zone
+  grep -E '^BOT_SUPPORT_USERNAME=' "$REMNASHOP_DIR/.env" || true
+  printf 'OLD_SHOP=%s\n' "$(db_query "$RS_DB" "SELECT jsonb_build_object('menu', menu, 'backup', backup) FROM settings LIMIT 1" 2>/dev/null || true)"
+  # The shop's days are counted in this zone; UTC is what 1.2 starts with.
+  zone=$(timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone 2>/dev/null || true)
+  printf 'SHOP_TIMEZONE=%s\n' "$zone"
+}
+
 mv_step_shop() {
   local login password again parts='' answer
   mv_v1_compose up -d --no-deps remnashop remnashop-telegram remnashop-worker remnashop-scheduler || die 'Новый магазин не запустился.'
@@ -547,15 +557,16 @@ mv_step_shop() {
     fi
     say ''
     say '  Настройки, которые в новом магазине хранятся в его панели, меню может перенести само.'
-    parts=''
-    ! ask_yes_no 'Перенести почтовый сервер и отправить проверочное письмо?' yes || parts=mail
+    note 'Контакт поддержки, часовой пояс, ежедневная копия и кнопки меню бота переносятся без вопросов.'
+    parts=shop
+    ! ask_yes_no 'Перенести почтовый сервер и отправить проверочное письмо?' yes || parts="$parts,mail"
     [ -z "$(cp_env TURNSTILE_SITE_KEY)" ] || ! ask_yes_no 'Перенести капчу Cloudflare Turnstile?' yes || parts="$parts,captcha"
     note 'Бот может работать только с одним магазином: после переноса токена он перейдёт к новому. Откат вернёт его.'
     if ask_yes_no 'Перенести токен бота?' yes; then parts="$parts,bot"; mv_set BOT 1; fi
-    parts=${parts#,}
-    [ -n "$parts" ] || { note 'Введите почту и токен бота в панели магазина: без них клиентам нечем войти.'; return 0; }
+    case "$parts" in *mail*|*bot*) ;; *) note 'Введите почту и токен бота в панели магазина: без них клиентам нечем войти.' ;; esac
     if { printf '%s\n%s\n%s\n' "$login" "$password" "$parts"
       grep -E '^(BULK_)?EMAIL_[A-Z_]+=|^BOT_TOKEN=' "$REMNASHOP_DIR/.env" || true
+      mv_old_shop
       printf 'TURNSTILE_SITE_KEY=%s\nTURNSTILE_SECRET_KEY=%s\n' "$(cp_env TURNSTILE_SITE_KEY)" "$(cp_env TURNSTILE_SECRET_KEY)"
     } | mv_script settings 2>&1 | grep -v 'level=' | sed 's/^/    /'; then ok 'Настройки перенесены'; return 0; fi
     warn 'Перенеслось не всё (строки failed выше). Остальное можно ввести в панели магазина.'
@@ -613,6 +624,8 @@ mv_checklist() {
     3. Оплата самого дешёвого тарифа продлевает срок.
     4. Бот отвечает.
     5. В панели https://$(mv_domain): платёжные системы включены там, где нужно (в том числе для бота).
+    6. Там же внесите документы, если клиенты должны принимать правила: ссылка на них из форка не переносится.
+    7. Копии базы новый магазин хранит на этом сервере, в Telegram он их не отправляет. Для копий вне сервера настройте S3.
   Если что-то не так — «Откатить переезд» вернёт всё как было. После первых новых оплат откат их потеряет.
 EOF
 }
