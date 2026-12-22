@@ -14,6 +14,13 @@ import {
 } from "@/shared/edge/proxy-auth-policy";
 import { browserMutationPolicy } from "@/shared/edge/proxy-mutation-policy";
 import {
+  nativeMarketingConfirmationPath,
+  nativeMarketingLandingDecision,
+  nativeMarketingProofCookie,
+  nativeMarketingProofLifetimeSeconds,
+  nativeMarketingUnsubscribeEnabled,
+} from "@/shared/edge/native-marketing-unsubscribe";
+import {
   accessLogRouteTemplate,
   canonicalConfusableProtectedPath,
   isEmailVerificationAllowedPath,
@@ -32,6 +39,9 @@ import {
 } from "@/shared/edge/proxy-security-policy";
 import { REFERRAL_ATTRIBUTION_COOKIE_NAME } from "@/shared/domain/referrals";
 import { buildContentSecurityPolicy } from "@/shared/security/content-security-policy";
+import { remnashopV1Enabled } from "@/shared/edge/remnashop-v1-mode";
+import { remnashopV1RouteDecision } from "@/shared/edge/remnashop-v1-route-policy";
+import { needsNativeCabinetServerGate, needsReleaseCabinetCheckoutGate } from "@/shared/edge/native-cabinet-preview";
 
 if (!removedBrowserTransportPaths.includes('/api/bff/payments/status')) {
   throw new Error('Removed browser transport policy is incomplete');
@@ -166,7 +176,47 @@ async function browserMutationGuard(request: NextRequest) {
     hasAccessCookie: request.cookies.has(accessCookieName),
     hasRefreshCookie: request.cookies.has(refreshCookieName),
     cloneBody: () => request.clone().body,
+    nativeMarketingUnsubscribe: nativeMarketingUnsubscribeEnabled(process.env),
   });
+}
+
+/** v1 sessions live on the server: each route and page checks its own. */
+async function remnashopV1Response(
+  request: NextRequest,
+  security: ProxyRequestSecurity,
+  accessLogPathname: string,
+) {
+  const { pathname, searchParams } = request.nextUrl;
+  const decision = remnashopV1RouteDecision(request.method, pathname, searchParams);
+  const log = matchesRoutineReadinessProbe(pathname, request.method) ? logger.debug : logger.info;
+  log("http_request_decision", {
+    method: request.method,
+    pathname: accessLogPathname,
+    action: "remnashop_v1_" + decision.kind,
+    requestId: security.requestId,
+    traceId: security.traceId,
+  }, {
+    category: "http",
+    source: "http.access",
+    message: `${request.method} ${accessLogPathname} -> ${decision.kind}`,
+  });
+  if (decision.kind === "redirect") {
+    const response = NextResponse.redirect(localRedirectUrl(request, decision.to));
+    response.headers.set("cache-control", "no-store");
+    return secureResponse(response, security);
+  }
+  if (decision.kind === "missing") {
+    return secureResponse(new NextResponse(null, { status: 404, headers: { "cache-control": "no-store" } }), security);
+  }
+  if (!isInternalServiceRequest(pathname, request.method)) {
+    const mutation = await browserMutationGuard(request);
+    if (!mutation.ok) return secureResponse(new NextResponse(null, { status: mutation.status }), security);
+  }
+  const response = continueRequest(security);
+  if (pathname === "/login" || pathname === "/cabinet" || pathname === "/payment/result") {
+    response.headers.set("cache-control", "private, no-store");
+  }
+  return response;
 }
 
 export async function proxy(request: NextRequest) {
@@ -194,6 +244,40 @@ export async function proxy(request: NextRequest) {
       message: `${request.method} ${accessLogPathname} -> 307 canonical protected path`,
     });
     return secureResponse(NextResponse.redirect(url), security);
+  }
+
+  // Only an explicit nonproduction native read can reach its own server-side
+  // session gate. This is not a public path and grants no legacy authorization.
+  if (needsNativeCabinetServerGate(process.env, request.method, pathname, request.nextUrl.searchParams)) {
+    const response = continueRequest(security);
+    response.headers.set("cache-control", "private, no-store");
+    response.headers.set("referrer-policy", "no-referrer");
+    return response;
+  }
+
+  const nativeLanding = nativeMarketingLandingDecision(process.env, request.method, pathname, request.nextUrl.searchParams);
+  if (nativeLanding) {
+    let response: NextResponse;
+    if (nativeLanding.kind === "render") {
+      response = continueRequest(security);
+    } else if (nativeLanding.kind === "redirect") {
+      const nonce = randomHex(16);
+      const target = new URL(nativeMarketingConfirmationPath, request.nextUrl.origin);
+      target.hash = new URLSearchParams({ confirm: nonce }).toString();
+      response = secureResponse(NextResponse.redirect(target), security);
+      response.cookies.set(nativeMarketingProofCookie, nonce + "~" + nativeLanding.token, {
+        secure: true, httpOnly: true, sameSite: "strict", path: "/", maxAge: nativeMarketingProofLifetimeSeconds,
+      });
+    } else {
+      response = secureResponse(new NextResponse(null, { status: nativeLanding.status }), security);
+    }
+    response.headers.set("cache-control", "private, no-store");
+    response.headers.set("referrer-policy", "no-referrer");
+    return response;
+  }
+
+  if (remnashopV1Enabled(process.env)) {
+    return remnashopV1Response(request, security, accessLogPathname);
   }
 
   const accessState = await getAccessState({
@@ -282,6 +366,12 @@ export async function proxy(request: NextRequest) {
       },
       { status: csrfResult.status },
     ), security);
+  }
+
+  if (needsReleaseCabinetCheckoutGate(process.env, request.method, pathname)) {
+    const response = continueRequest(security);
+    response.headers.set("cache-control", "private, no-store");
+    return response;
   }
 
   if (isPublicPath(pathname)) {

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstat, readFile, realpath, stat } from "node:fs/promises";
+import { lstat, open, realpath } from "node:fs/promises";
 import path from "node:path";
 import { types } from "node:util";
 
@@ -462,20 +462,16 @@ export async function attestJourneyComposeRuntime({
     const service = serviceForBindDestination(compose, destination);
     const container = containersByService[service];
     if (container.State?.Status === "running") {
-      const observed = await runDocker([
-        "container", "exec", container.Id, "sha256sum", destination,
-      ], 4 * 1024);
-      const match = /^([a-f0-9]{64})\s+/.exec(observed);
-      if (!match || match[1] !== expectedSha256) {
-        fail("Live journey fixture bytes differ from their current source.");
-      }
+      const mode = await assertJourneyLiveFixtureBytes({
+        container, destination, expectedSha256, runDocker, service,
+      });
       fixtureExecutions.push({
         commandSha256: hashJson([
           ...(container.Config?.Entrypoint ?? []),
           ...(container.Config?.Cmd ?? []),
         ]),
         destination,
-        mode: "running-live-sha256sum",
+        mode,
         service,
         sourceSha256: expectedSha256,
       });
@@ -1658,6 +1654,46 @@ function indexProjectContainers(containers, project) {
   return result;
 }
 
+// The observer uses the exact shell-free migration image; its only hashing
+// utility is Node itself. Emit a digest, never the mounted fixture's bytes.
+const observerFixtureDigestScript = [
+  'const { constants, openSync, fstatSync, readSync, closeSync } = require("node:fs");',
+  'const { createHash } = require("node:crypto");',
+  'const max = 512 * 1024;',
+  'const fd = openSync(process.argv[1], constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);',
+  'try {',
+  '  const before = fstatSync(fd);',
+  '  if (!before.isFile() || before.size > max) process.exit(1);',
+  '  const data = Buffer.alloc(max + 1);',
+  '  let offset = 0;',
+  '  while (offset < data.length) {',
+  '    const count = readSync(fd, data, offset, data.length - offset, offset);',
+  '    if (count === 0) break;',
+  '    offset += count;',
+  '  }',
+  '  if (offset > max || offset !== before.size) process.exit(1);',
+  '  process.stdout.write(createHash("sha256").update(data.subarray(0, offset)).digest("hex") + "\\n");',
+  '} finally { closeSync(fd); }',
+].join("\n");
+
+export async function assertJourneyLiveFixtureBytes({
+  container, destination, expectedSha256, runDocker, service,
+}) {
+  const observer = service === "browser-db-observer";
+  if (observer && destination !== "/app/browser-db-observer.mjs") {
+    fail("Live journey observer fixture destination is not the attested path.");
+  }
+  const args = observer
+    ? ["container", "exec", container.Id, "node", "-e", observerFixtureDigestScript, "--", destination]
+    : ["container", "exec", container.Id, "sha256sum", destination];
+  const observed = await runDocker(args, 4 * 1024);
+  const match = observer ? /^([a-f0-9]{64})$/.exec(observed) : /^([a-f0-9]{64})\s+/.exec(observed);
+  if (!match || match[1] !== expectedSha256) {
+    fail("Live journey fixture bytes differ from their current source.");
+  }
+  return observer ? "running-live-node-sha256" : "running-live-sha256sum";
+}
+
 function serviceForBindDestination(compose, destination) {
   const matches = Object.entries(compose.services).filter(([, service]) => (
     (service.volumes ?? []).some((mount) => mount.target === destination)
@@ -1686,12 +1722,13 @@ async function exactExternalFile(target, repositoryRoot, label) {
 }
 
 async function readBoundedBytes(target, maximumBytes) {
-  const before = await stat(target);
+  await using handle = await open(target, "r");
+  const before = await handle.stat();
   if (!before.isFile() || before.size <= 0 || before.size > maximumBytes) {
     fail("Journey attestation input exceeds its bounded file contract.");
   }
-  const bytes = await readFile(target);
-  const after = await stat(target);
+  const bytes = await handle.readFile();
+  const after = await handle.stat();
   if (bytes.byteLength !== before.size || after.size !== before.size || after.mtimeMs !== before.mtimeMs) {
     fail("Journey attestation input changed while being read.");
   }

@@ -27,8 +27,82 @@ const classificationRules = Object.freeze([
   Object.freeze(["assertion", /expect\(received\)|Expected:|Received:/i]),
   Object.freeze(["no-tests", /No tests found/i]),
 ]);
+// Only fixed fixture labels can be emitted, never text captured from a page.
+const fixtureProjects = ["chromium-390x844", "chromium-768x1024", "chromium-1440x900"];
+const fixtureRoutes = [
+  "login", "register", "tariffs", "support", "install", "offline", "protected-cabinet",
+  "protected-profile", "protected-referral", "protected-extend", "protected-link-account",
+  "protected-verify-email", "protected-passkey-setup", "protected-payment",
+];
+const replayKinds = [
+  "http-policy", "sealed-request", "service-worker", "service-worker-request",
+  "extra-page", "extra-page-close-failure", "websocket", "drain-timeout",
+];
+const fixtureFailures = new Set(fixtureProjects.flatMap((project) => (
+  fixtureRoutes.map((route) => 'case-' + project + '-' + route)
+)));
+const replayFailures = new Set(replayKinds.map((kind) => 'replay-' + kind));
+const staticFailures = new Set(["static-csp-install", "static-csp-offline"]);
+const staticObservationToken = /^static-csp-count-(install|offline)-(baseline|candidate)-(\d{1,3})-(\d{1,3})-(\d{1,3})$/;
+
+function validStaticObservationToken(value) {
+  const match = typeof value === "string" ? staticObservationToken.exec(value) : null;
+  return !!match && Number(match[4]) + Number(match[5]) <= Number(match[3]);
+}
+
+function classifyPublicCaptureFailures(output) {
+  const tokens = new Set();
+  const header = /^ *\d+\) \[([a-z0-9-]+)\] › (?:tests\/browser\/)?public-overlap-pair-capture\.live\.ts:\d+:\d+ › ephemeral paired public characterization overlap capture › ([a-z0-9-]+) captures both exact read-only roles *$/gm;
+  for (const [, project, route] of output.matchAll(header)) {
+    const token = 'case-' + project + '-' + route;
+    if (fixtureFailures.has(token)) tokens.add(token);
+  }
+  const transport = /Anonymous characterization replay observed [0-9]{1,6} transport violation\(s\): ([a-z, -]{1,170})\./g;
+  for (const [, kinds] of output.matchAll(transport)) {
+    for (const kind of kinds.split(", ")) {
+      const token = 'replay-' + kind;
+      if (replayFailures.has(token)) tokens.add(token);
+    }
+  }
+  const staticPolicy = /Static CSP evidence for \/(install|offline) must contain exactly 12 blocked chunks followed by 2 blocked inline scripts in capture order\./g;
+  for (const [, route] of output.matchAll(staticPolicy)) tokens.add('static-csp-' + route);
+  const counts = /Static CSP observation: (install|offline) (baseline|candidate) (\d{1,3}) (\d{1,3}) (\d{1,3})\./g;
+  let observed = 0;
+  for (const [, route, role, total, chunks, inline] of output.matchAll(counts)) {
+    if (observed >= 12) break;
+    if (Number(chunks) + Number(inline) > Number(total)) continue;
+    tokens.add(["static-csp-count", route, role, total, chunks, inline].join("-"));
+    observed++;
+  }
+  return [...tokens];
+}
+
+const comparisonKinds = ["json", "png", "console"];
+const comparisonDifferences = new Set(fixtureProjects.flatMap((project) => (
+  fixtureRoutes.flatMap((route) => comparisonKinds.map((kind) => (
+    "compare-diff-" + project + "-" + route + "-" + kind
+  )))
+)));
+function classifyPublicComparisonDifferences(output) {
+  const tokens = new Set();
+  const marker = /^ *CLEAN_PAY_PUBLIC_CASE_DIFF ([a-z0-9-]+)\/([a-z0-9-]+) ((?:json|png|console)(?:,(?:json|png|console)){0,2}) *$/gm;
+  for (const [, project, route, artifacts] of output.matchAll(marker)) {
+    const kinds = artifacts.split(",");
+    if (new Set(kinds).size !== kinds.length) continue;
+    for (const kind of kinds) {
+      const token = "compare-diff-" + project + "-" + route + "-" + kind;
+      if (comparisonDifferences.has(token)) tokens.add(token);
+    }
+  }
+  return [...tokens];
+}
+
 const allowedClassifications = new Set([
   ...classificationRules.map(([classification]) => classification),
+  ...fixtureFailures,
+  ...comparisonDifferences,
+  ...replayFailures,
+  ...staticFailures,
   "unclassified",
 ]);
 
@@ -52,10 +126,14 @@ export function createPublicOverlapProcessFailureEvidence(input) {
   const stdoutBytes = exactByteCount(input.stdoutBytes, stdout, "stdout");
   const stderrBytes = exactByteCount(input.stderrBytes, stderr, "stderr");
   const combined = stripAnsi(Buffer.concat([stdout, Buffer.from("\n"), stderr]).toString("utf8"));
-  const classifications = classificationRules
-    .filter(([, pattern]) => pattern.test(combined))
-    .map(([classification]) => classification)
-    .sort();
+  const classifications = [
+    ...classificationRules.filter(([, pattern]) => pattern.test(combined))
+      .map(([classification]) => classification),
+    ...(input.mode === "capture" && input.role === "pair"
+      ? classifyPublicCaptureFailures(combined) : []),
+    ...(input.mode === "compare" && input.role === null
+      ? classifyPublicComparisonDifferences(combined) : []),
+  ].sort();
   if (classifications.length === 0 && combined.trim().length > 0) {
     classifications.push("unclassified");
   }
@@ -110,8 +188,12 @@ export function assertPublicOverlapProcessFailureEvidence(value) {
     throw new Error("Public overlap process evidence digest is invalid.");
   }
   if (!Array.isArray(value.classifications)
-    || value.classifications.length > allowedClassifications.size
-    || value.classifications.some((entry) => !allowedClassifications.has(entry))
+    || value.classifications.length > allowedClassifications.size + 12
+    || value.classifications.some((entry) => !allowedClassifications.has(entry)
+      && !(value.mode === "capture" && value.role === "pair" && typeof entry === "string"
+        && validStaticObservationToken(entry)))
+    || value.classifications.filter((entry) => typeof entry === "string"
+      && staticObservationToken.test(entry)).length > 12
     || JSON.stringify(value.classifications) !== JSON.stringify(
       [...new Set(value.classifications)].sort(),
     )) {

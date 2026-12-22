@@ -4,7 +4,7 @@ import {
   verifyAuthenticationResponse,
   verifyRegistrationResponse,
   type AuthenticationResponseJSON,
-  type AuthenticatorTransportFuture,
+  type AuthenticatorTransport,
   type RegistrationResponseJSON,
   type WebAuthnCredential as SimpleWebAuthnCredential,
 } from "@simplewebauthn/server";
@@ -137,6 +137,8 @@ export function createProductionPasskeyCommands(
       userDisplayName: actor.displayName ?? actor.fullName ?? userName,
       timeout: 120_000,
       attestationType: "none",
+      // Preserve the existing algorithm preference across library upgrades.
+      supportedAlgorithmIDs: [-8, -7, -257],
       authenticatorSelection: { authenticatorAttachment: "platform", residentKey: "preferred", userVerification: "required" },
     });
   },
@@ -225,7 +227,7 @@ export function createProductionPasskeyCommands(
     const { rpID } = relyingParty();
     return generateAuthenticationOptions({
       rpID, timeout: 60_000, userVerification: "required",
-      allowCredentials: account.credentials.map((item) => ({ id: item.id, transports: item.transports as AuthenticatorTransportFuture[] })),
+      allowCredentials: account.credentials.map((item) => ({ id: item.id, transports: item.transports as AuthenticatorTransport[] })),
     });
   },
   loginChallenge(options) {

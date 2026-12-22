@@ -18,7 +18,7 @@ import {
   requestRemnawave,
 } from "@/backend/integrations/remnawave/transport";
 
-function isValidSubscriptionUrl(value: unknown) {
+export function isValidSubscriptionUrl(value: unknown) {
   if (typeof value !== "string" || !value || value !== value.trim()) {
     return false;
   }

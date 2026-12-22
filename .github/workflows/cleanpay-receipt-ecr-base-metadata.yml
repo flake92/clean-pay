@@ -1,0 +1,101 @@
+name: CleanPay ECR base metadata only
+on:
+  push:
+    branches: [migration/remnashop-v1.1-remnawave-3.4]
+    paths: [.github/cleanpay-receipt-ecr-base-metadata.once]
+permissions: {}
+jobs:
+  ecr-metadata:
+    if: ${{ github.repository == 'flake92/clean-pay' && github.repository_id == '1275097006' && github.actor_id == '80347136' && github.triggering_actor == 'flake92' && github.event_name == 'push' && github.ref == 'refs/heads/migration/remnashop-v1.1-remnawave-3.4' && github.event.before == '7abf5e194b01bc3e342e62f0155513418826a7a0' && !github.event.forced && !github.event.created && !github.event.deleted && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Admit exact metadata-only push
+        id: admit
+        env:
+          EVENT_AFTER: ${{ github.event.after }}
+        run: |
+          set -Eeuo pipefail
+          export LC_ALL=C GIT_NO_REPLACE_OBJECTS=1
+          base=7abf5e194b01bc3e342e62f0155513418826a7a0
+          workflow=.github/workflows/cleanpay-receipt-ecr-base-metadata.yml
+          script=scripts/remnashop-v1/ci-receipt/ecr-base-metadata.py
+          marker=.github/cleanpay-receipt-ecr-base-metadata.once
+          expected=84903673b12e7c8ec36a98897ce4d5529e87732f45c861a59fe129185ec9584f
+          [[ "$EVENT_AFTER" =~ ^[a-f0-9]{40}$ && "$EVENT_AFTER" == "$GITHUB_SHA" ]]
+          [[ "$(git rev-parse HEAD)" == "$EVENT_AFTER" ]]
+          [[ -z "$(git status --porcelain=v1 --untracked-files=all)" ]]
+          parents() { git cat-file -p "$1" | awk '/^$/ { done=1 } !done && $1=="parent" { print $2 }'; }
+          code="$(parents "$EVENT_AFTER")"
+          [[ "$code" =~ ^[a-f0-9]{40}$ && "$(parents "$code")" == "$base" ]]
+          [[ "$(git diff --no-ext-diff --name-status --no-renames "$base" "$code" --)" == "$(printf 'A\t%s\nA\t%s\n' "$workflow" "$script" | sort)" ]]
+          [[ "$(git diff --no-ext-diff --name-status --no-renames "$code" "$EVENT_AFTER" --)" == "$(printf 'A\t%s' "$marker")" ]]
+          for p in "$workflow" "$script" "$marker"; do
+            mode="$(git ls-tree "$EVENT_AFTER" -- "$p" | cut -d' ' -f1-2)"
+            [[ "$mode" == '100644 blob' && -f "$p" && ! -L "$p" ]]
+          done
+          workflow_sha="$(sha256sum -- "$workflow")"; workflow_sha="${workflow_sha%% *}"
+          actual="$(sha256sum -- "$script")"; actual="${actual%% *}"
+          [[ "$actual" == "$expected" ]]
+          printf 'CLEANPAY-ECR-BASE-METADATA-ONLY\nbase=%s\ncode=%s\nworkflow_sha256=%s\nscript_sha256=%s\n' \
+            "$base" "$code" "$workflow_sha" "$expected" | cmp - "$marker"
+          evidence="$RUNNER_TEMP/cleanpay-ecr-base-metadata"
+          umask 077
+          mkdir -- "$evidence"
+          {
+            printf 'base=%s\ncode=%s\nhead=%s\nworkflow_sha256=%s\nscript_sha256=%s\n' "$base" "$code" "$EVENT_AFTER" "$workflow_sha" "$expected"
+            printf 'run_id=%s\nrun_attempt=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+            /usr/bin/date -u +%FT%TZ
+          } > "$evidence/admission.txt"
+      - name: Observe public base manifest and config only
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          script=scripts/remnashop-v1/ci-receipt/ecr-base-metadata.py
+          evidence="$RUNNER_TEMP/cleanpay-ecr-base-metadata"
+          expected=84903673b12e7c8ec36a98897ce4d5529e87732f45c861a59fe129185ec9584f
+          printf '%s  %s\n' "$expected" "$script" | sha256sum --strict -c
+          test -d "$evidence" && test ! -L "$evidence" && test -f "$evidence/admission.txt"
+          /usr/bin/python3 -I -S --version > "$evidence/python.txt" 2>&1
+          args=(/usr/bin/env -u GH_TOKEN -u GITHUB_TOKEN /usr/bin/timeout --kill-after=2s 55s /usr/bin/python3 -I -S "$script" --observe-public-ecr-base-metadata-only "$evidence/metadata")
+          {
+            printf 'scope=public ECR index/platform-manifest/config only, no layer, no Docker or services\n'
+            printf 'cwd=%s\n' "$PWD"
+            printf 'command='; printf '%q ' "${args[@]}"; printf '\n'
+            /usr/bin/date -u +%FT%TZ
+          } > "$evidence/observe.preflight.txt"
+          rc=0
+          "${args[@]}" > "$evidence/observe.stdout.log" 2> "$evidence/observe.stderr.log" || rc=$?
+          printf '%s\n' "$rc" > "$evidence/observe.exit.txt"
+          exit "$rc"
+      - if: ${{ always() && steps.admit.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cleanpay-ecr-base-metadata-only
+          retention-days: 10
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/cleanpay-ecr-base-metadata/admission.txt
+            ${{ runner.temp }}/cleanpay-ecr-base-metadata/python.txt
+            ${{ runner.temp }}/cleanpay-ecr-base-metadata/observe.preflight.txt
+            ${{ runner.temp }}/cleanpay-ecr-base-metadata/observe.stdout.log
+            ${{ runner.temp }}/cleanpay-ecr-base-metadata/observe.stderr.log
+            ${{ runner.temp }}/cleanpay-ecr-base-metadata/observe.exit.txt
+            ${{ runner.temp }}/cleanpay-ecr-base-metadata/metadata/expected-lock.json
+            ${{ runner.temp }}/cleanpay-ecr-base-metadata/metadata/transport.ndjson
+            ${{ runner.temp }}/cleanpay-ecr-base-metadata/metadata/ecr-base.raw.json
+            ${{ runner.temp }}/cleanpay-ecr-base-metadata/metadata/ecr-linux-amd64.manifest.raw.json
+            ${{ runner.temp }}/cleanpay-ecr-base-metadata/metadata/ecr-linux-amd64.config.raw.json
+            ${{ runner.temp }}/cleanpay-ecr-base-metadata/metadata/oci-metadata-diff.json
+            ${{ runner.temp }}/cleanpay-ecr-base-metadata/metadata/exit.txt

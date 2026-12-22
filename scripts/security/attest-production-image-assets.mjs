@@ -18,6 +18,7 @@ import { Transform } from "node:stream";
 import { finished } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { createGunzip } from "node:zlib";
+import { readTurbopackClientManifest } from "./read-next-client-manifest.mjs";
 
 const ATTESTATION_KIND = "clean-pay-production-image-static-asset-attestation";
 const ATTESTATION_SCHEMA_VERSION = 1;
@@ -668,27 +669,34 @@ function parseClientReferenceManifest(file, details, staticByServedPath) {
   const source = new TextDecoder("utf-8", { fatal: true }).decode(details.bytes);
   const lines = source.replace(/\r\n/g, "\n").split("\n");
   while (lines.at(-1) === "") lines.pop();
-  if (
-    lines.length !== 2
-    || lines[0] !== "globalThis.__RSC_MANIFEST = globalThis.__RSC_MANIFEST || {};"
-  ) {
-    throw new Error(`Client-reference manifest /${file} has an unsupported executable wrapper.`);
+  const turbopack = lines[0] === "(() => {";
+  let route;
+  let value;
+  if (turbopack) {
+    ({ route, value } = readTurbopackClientManifest(lines));
+  } else {
+    if (
+      lines.length !== 2
+      || lines[0] !== "globalThis.__RSC_MANIFEST = globalThis.__RSC_MANIFEST || {};"
+    ) {
+      throw new Error(`Client-reference manifest /${file} has an unsupported executable wrapper.`);
+    }
+    const prefix = "globalThis.__RSC_MANIFEST[";
+    const separator = "] = ";
+    const line = lines[1];
+    const separatorIndex = line.indexOf(separator, prefix.length);
+    if (!line.startsWith(prefix) || separatorIndex < 0 || !line.endsWith(";")) {
+      throw new Error(`Client-reference manifest /${file} has an unsupported assignment wrapper.`);
+    }
+    route = parseJson(Buffer.from(line.slice(prefix.length, separatorIndex)), "client-reference route");
+    value = parseJson(
+      Buffer.from(line.slice(separatorIndex + separator.length, -1)),
+      `client-reference manifest ${route}`,
+    );
   }
-  const prefix = "globalThis.__RSC_MANIFEST[";
-  const separator = "] = ";
-  const line = lines[1];
-  const separatorIndex = line.indexOf(separator, prefix.length);
-  if (!line.startsWith(prefix) || separatorIndex < 0 || !line.endsWith(";")) {
-    throw new Error(`Client-reference manifest /${file} has an unsupported assignment wrapper.`);
-  }
-  const route = parseJson(Buffer.from(line.slice(prefix.length, separatorIndex)), "client-reference route");
   if (typeof route !== "string" || !/^\/[\x20-\x7e]{0,511}$/.test(route)) {
     throw new Error(`Client-reference manifest /${file} contains an invalid route.`);
   }
-  const value = parseJson(
-    Buffer.from(line.slice(separatorIndex + separator.length, -1)),
-    `client-reference manifest ${route}`,
-  );
   assertExactKeys(value, CLIENT_REFERENCE_KEYS, `client-reference manifest ${route}`);
   if (
     !isRecord(value.clientModules)
@@ -701,6 +709,7 @@ function parseClientReferenceManifest(file, details, staticByServedPath) {
   ) {
     throw new Error(`Client-reference manifest ${route} has malformed mapping fields.`);
   }
+  let totalDeclaredModulePaths = 0;
   const moduleBindings = Object.entries(value.clientModules).map(([moduleKey, module]) => {
     if (
       moduleKey.length === 0
@@ -715,15 +724,19 @@ function parseClientReferenceManifest(file, details, staticByServedPath) {
       || !(typeof module.id === "string" || Number.isSafeInteger(module.id))
       || typeof module.name !== "string"
     ) throw new Error(`Client-reference manifest ${route} has a malformed client module value.`);
-    const chunks = normalizeDeclaredChunks(module.chunks, route);
+    const chunks = normalizeDeclaredChunks(module.chunks, route, turbopack);
+    totalDeclaredModulePaths += chunks.length;
+    if (turbopack && totalDeclaredModulePaths > 262_144) {
+      throw new Error(`Client-reference manifest ${route} declares too many module paths.`);
+    }
     return {
       chunks,
       moduleIdentitySha256: sha256Bytes(Buffer.from(moduleKey, "utf8")),
     };
   }).sort(compareTextField("moduleIdentitySha256"));
   const entrypointChunks = [
-    ...entryJsChunks(value.entryJSFiles, route),
-    ...entryCssChunks(value.entryCSSFiles, route),
+    ...entryJsChunks(value.entryJSFiles, route, turbopack),
+    ...entryCssChunks(value.entryCSSFiles, route, turbopack),
   ].sort();
   const declaredStaticChunks = [...new Set([
     ...moduleBindings.flatMap(({ chunks }) => chunks),
@@ -748,18 +761,18 @@ function parseClientReferenceManifest(file, details, staticByServedPath) {
   };
 }
 
-function entryJsChunks(entries, route) {
+function entryJsChunks(entries, route, turbopack) {
   const chunks = [];
   for (const [entry, value] of Object.entries(entries)) {
     if (!safeManifestKey(entry) || !Array.isArray(value)) {
       throw new Error(`Client-reference manifest ${route} has malformed entryJSFiles.`);
     }
-    chunks.push(...normalizeDeclaredChunks(value, route));
+    chunks.push(...normalizeDeclaredChunks(value, route, turbopack));
   }
   return chunks;
 }
 
-function entryCssChunks(entries, route) {
+function entryCssChunks(entries, route, turbopack) {
   const chunks = [];
   for (const [entry, value] of Object.entries(entries)) {
     if (!safeManifestKey(entry) || !Array.isArray(value)) {
@@ -767,7 +780,9 @@ function entryCssChunks(entries, route) {
     }
     for (const css of value) {
       if (!isRecord(css)) throw new Error(`Client-reference manifest ${route} has malformed CSS entry.`);
-      assertExactKeys(css, ["inlined", "path"], `client-reference CSS entry in ${route}`);
+      const allowedKeys = turbopack && css.inlined === true && typeof css.content === "string"
+        ? ["content", "inlined", "path"] : ["inlined", "path"];
+      assertExactKeys(css, allowedKeys, `client-reference CSS entry in ${route}`);
       if (typeof css.inlined !== "boolean" || typeof css.path !== "string") {
         throw new Error(`Client-reference manifest ${route} has malformed CSS entry value.`);
       }
@@ -777,8 +792,27 @@ function entryCssChunks(entries, route) {
   return chunks;
 }
 
-function normalizeDeclaredChunks(values, route) {
-  return values.map((value) => {
+function normalizeDeclaredChunks(values, route, turbopack = false) {
+  const paths = [];
+  for (const value of values) {
+    if (turbopack && Array.isArray(value)) {
+      const [combined, components, sizes] = value;
+      if (value.length !== 3 || typeof combined !== "string"
+        || !Array.isArray(components) || !Array.isArray(sizes)
+        || components.length < 1 || components.length !== sizes.length
+        || !components.every((part) => typeof part === "string")
+        || !sizes.every((size) => Number.isSafeInteger(size) && size > 0)) {
+        throw new Error(`Client-reference manifest ${route} has a malformed merged chunk.`);
+      }
+      paths.push(combined, ...components);
+    } else {
+      paths.push(value);
+    }
+    if (paths.length > MAX_STATIC_ASSET_COUNT) {
+      throw new Error(`Client-reference manifest ${route} has too many declared chunks.`);
+    }
+  }
+  return paths.map((value) => {
     if (typeof value !== "string") throw new Error(`Client-reference manifest ${route} has a non-string chunk.`);
     const servedPath = value.startsWith("/_next/") ? value : `/_next/${value}`;
     if (!/^\/_next\/static\/chunks\/[A-Za-z0-9._/-]+$/.test(servedPath) || servedPath.includes("..")) {
@@ -825,11 +859,12 @@ function whiteoutOperation(file) {
 }
 
 async function scanTarFile(file) {
-  const details = await stat(file);
+  const handle = await open(file, "r");
+  const details = await handle.stat();
   if (!details.isFile() || details.size <= 0 || details.size > MAX_ARCHIVE_BYTES) {
+    await handle.close();
     throw new Error("Production image OCI archive violates its bounded size contract.");
   }
-  const handle = await open(file, "r");
   const entries = new Map();
   let offset = 0;
   let entryCount = 0;

@@ -1,4 +1,4 @@
-import { lstat, readFile, realpath, stat } from "node:fs/promises";
+import { lstat, open, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 
 import { chromium } from "playwright";
@@ -761,7 +761,7 @@ function providerBrowserConsoleMessageStructure(value) {
 
 function isExpectedPlaywrightServiceWorkerBlockDiagnostic(value) {
   return value.argumentCount === 1
-    && value.columnNumber === 86
+    && value.columnNumber === 99
     && value.kind === "playwright-service-worker-block"
     && value.lineNumber === 2
     && value.locationSha256 === sha256("")
@@ -2989,12 +2989,13 @@ async function readBoundedJson(target, maximumBytes, label) {
 }
 
 async function readBoundedBytes(target, maximumBytes, label) {
-  const before = await stat(target);
+  await using handle = await open(target, "r");
+  const before = await handle.stat();
   if (!before.isFile() || before.size <= 0 || before.size > maximumBytes) {
     throw new Error(`${label} exceeds its bounded file contract.`);
   }
-  const bytes = await readFile(target);
-  const after = await stat(target);
+  const bytes = await handle.readFile();
+  const after = await handle.stat();
   if (bytes.byteLength !== before.size || bytes.byteLength > maximumBytes
     || after.size !== before.size || after.mtimeMs !== before.mtimeMs) {
     throw new Error(`${label} changed while its bounded bytes were read.`);

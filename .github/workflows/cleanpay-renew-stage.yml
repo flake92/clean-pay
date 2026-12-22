@@ -1,0 +1,65 @@
+name: CleanPay RENEW stage-only preparation
+on:
+  push:
+    branches: [migration/remnashop-v1.1-remnawave-3.4]
+    paths: [.github/cleanpay-renew-stage.once]
+permissions:
+  contents: read
+jobs:
+  stage:
+    if: >-
+      github.repository == 'flake92/clean-pay' &&
+      github.ref == 'refs/heads/migration/remnashop-v1.1-remnawave-3.4' &&
+      github.event_name == 'push' &&
+      github.run_attempt == 1 &&
+      github.actor_id == '80347136'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {version: '1.1.1', pin: fd26e04dad7fc3326e1c1527e8a07001a7a4e4bd, head: '1058'}
+          - {version: '1.2.1', pin: 08521ce2848f52ec94e726cb965edeca0242bc46, head: '1069'}
+    env:
+      STAGE_STOCK: ${{ matrix.version }}
+      STAGE_PIN: ${{ matrix.pin }}
+      STAGE_HEAD: ${{ matrix.head }}
+    steps:
+      - name: Checkout exact proposed stage-only commit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Require reviewed static spec and hosted push identity
+        run: /usr/bin/python3 -E -B scripts/remnashop-v1/ci-renew-stage/stage_gate.py check
+      - name: Checkout frozen CleanPay source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 5fd71c3f73c4151fef130bab1044185496fb1ea7
+          path: stage-src
+          persist-credentials: false
+      - name: Checkout frozen stock source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: remnashop/remnashop
+          ref: ${{ matrix.pin }}
+          path: stage-src/s0-upstream
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24.22.0'
+          package-manager-cache: false
+      - name: Observe staging only
+        shell: bash
+        run: |
+          STAGE_NODE="$(command -v node)"
+          export STAGE_NODE
+          /usr/bin/python3 -E -B scripts/remnashop-v1/ci-renew-stage/stage_gate.py stage
+      - name: Upload staging observation only (no transferable image)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: renew-stage-observation-${{ matrix.version }}
+          path: ${{ runner.temp }}/cleanpay-stage-${{ github.run_id }}-${{ matrix.version }}/staging-observation.json
+          if-no-files-found: error

@@ -79,6 +79,7 @@ type AppEnv = {
   } | null;
   readiness: {
     internalSecret: string;
+    remnashopV1: boolean;
     mailpitUrl: string | null;
     remnawaveUrl: string | null;
     telegramOidcJwksUrl: string | null;
@@ -482,6 +483,19 @@ function validateEnv(env: AppEnv, environment: EnvironmentSource) {
     }
   }
 
+  const remnashopApiMode = optional("CLEAN_PAY_REMNASHOP_API", environment);
+  if (remnashopApiMode && remnashopApiMode !== "v1") {
+    // A typo must not silently bring the fork API back.
+    throw new Error('CLEAN_PAY_REMNASHOP_API must be "v1" or empty');
+  }
+  if (remnashopApiMode && !isBuildPhase) {
+    const origin = new URL(required("CLEAN_PAY_V1_API_ORIGIN", environment));
+    if (origin.protocol !== "https:" || origin.href !== origin.origin + "/") {
+      throw new Error("CLEAN_PAY_V1_API_ORIGIN must be an https origin without a path");
+    }
+    required("CLEAN_PAY_V1_PROXY_SECRET", environment);
+  }
+
   if (env.cookieSameSite === "none" && !env.cookieSecure) {
     throw new Error('COOKIE_SECURE must be "true" when COOKIE_SAMESITE="none"');
   }
@@ -664,6 +678,7 @@ function createEnv(environment: EnvironmentSource): AppEnv {
     chatwoot,
     readiness: {
       internalSecret: required("READINESS_INTERNAL_SECRET", environment),
+      remnashopV1: bool("CLEAN_PAY_READINESS_REMNASHOP_V1", false, environment),
       mailpitUrl: optionalUrl("CLEAN_PAY_READINESS_MAILPIT_URL", environment),
       remnawaveUrl: optionalUrl("CLEAN_PAY_READINESS_REMNAWAVE_URL", environment),
       telegramOidcJwksUrl: telegramReadinessJwksUrl,

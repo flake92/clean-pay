@@ -5,7 +5,11 @@ export LC_ALL=C
 # Disposable, synthetic-data-only proof that the checked-out Clean Pay SQL
 # migrations preserve representative legacy/session/payment state and roll
 # back cleanly on both malformed data and a locked populated row.
-readonly POSTGRES_IMAGE="postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73"
+POSTGRES_IMAGE="postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73"
+if [[ ${CLEAN_PAY_CI_REGISTRY_MIRRORS:-} == 1 ]]; then
+  POSTGRES_IMAGE="public.ecr.aws/docker/library/postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73"
+fi
+readonly POSTGRES_IMAGE
 readonly REHEARSAL_OUTPUT_DIR="${REHEARSAL_OUTPUT_DIR:?REHEARSAL_OUTPUT_DIR must be explicit}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly SCRIPT_DIR
@@ -262,7 +266,19 @@ else
   migration_build_log=$(mktemp)
 
   set +e
-  docker build --pull --target migration \
+  ci_dockerfile_args=()
+  if [[ -n ${CLEAN_PAY_CI_MIGRATION_DOCKERFILE:-} ]]; then
+    [[ -f $CLEAN_PAY_CI_MIGRATION_DOCKERFILE && ! -L $CLEAN_PAY_CI_MIGRATION_DOCKERFILE ]] ||
+      fail "CI migration Dockerfile must be a regular file"
+    [[ ${GITHUB_ACTIONS:-} == true && ${CLEAN_PAY_CI_REGISTRY_MIRRORS:-} == 1 ]] ||
+      fail "Migration recipe override is isolated CI only"
+    bash "$ROOT_DIR/scripts/security/write-ci-registry-dockerfile.sh" --verify \
+      "$ROOT_DIR/Dockerfile" "$CLEAN_PAY_CI_MIGRATION_DOCKERFILE" ||
+      fail "CI migration recipe differs from exact renderer output"
+    sha256sum "$ROOT_DIR/Dockerfile" "$CLEAN_PAY_CI_MIGRATION_DOCKERFILE" > "$REHEARSAL_OUTPUT_DIR/clean-pay-build-recipes.log"
+    ci_dockerfile_args=(--file "$(docker_host_path "$CLEAN_PAY_CI_MIGRATION_DOCKERFILE")")
+  fi
+  docker build "${ci_dockerfile_args[@]}" --pull --target migration \
     --build-arg CLEAN_PAY_RELEASE=audit-rehearsal \
     --build-arg CLEAN_PAY_REVISION="$CLEAN_PAY_REVISION" \
     --tag "$MIGRATION_IMAGE" "$(docker_host_path "$ROOT_DIR")" \
@@ -273,6 +289,9 @@ else
   rm -f -- "$migration_build_log"
   migration_build_log=""
   test "$migration_build_exit" -eq 0 || fail "could not build the exact Clean Pay migration image"
+  if (( ${#ci_dockerfile_args[@]} )); then
+    docker image inspect --format '{{.Id}}' "$MIGRATION_IMAGE" >> "$REHEARSAL_OUTPUT_DIR/clean-pay-build-recipes.log"
+  fi
   test "$(docker image inspect --format '{{index .Config.Labels "io.clean-pay.role"}}' "$MIGRATION_IMAGE")" = "migration" ||
     fail "Clean Pay rehearsal image is not the migration target"
   test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$MIGRATION_IMAGE")" = "$CLEAN_PAY_REVISION" ||

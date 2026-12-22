@@ -1,5 +1,6 @@
 export const serverActionBodyLimitBytes = 64 * 1024;
 const oneClickUnsubscribePath = "/api/notifications/unsubscribe";
+const nativeOneClickMarketingPath = "/api/unsubscribe";
 
 export type RequestSourceValidationResult =
   | { ok: true }
@@ -157,6 +158,7 @@ export async function browserMutationPolicy({
   hasAccessCookie,
   hasRefreshCookie,
   cloneBody,
+  nativeMarketingUnsubscribe = false,
 }: {
   method: string;
   pathname: string;
@@ -165,13 +167,14 @@ export async function browserMutationPolicy({
   trustedAliasOrigins?: string | undefined;
   hasAccessCookie: boolean;
   hasRefreshCookie: boolean;
+  nativeMarketingUnsubscribe?: boolean;
   cloneBody: () => ReadableStream<Uint8Array> | null;
 }): Promise<BrowserMutationPolicyResult> {
   // One-click unsubscribe (RFC 8058): mailbox providers POST a form body from
   // their own servers, without this site's Origin. The route uses only the
   // signed token in the URL and never cookies, so it needs no origin check.
   if (
-    pathname === oneClickUnsubscribePath
+    (pathname === oneClickUnsubscribePath || (nativeMarketingUnsubscribe && pathname === nativeOneClickMarketingPath))
     && method === "POST"
     && !headers.has("next-action")
   ) {

@@ -6543,12 +6543,21 @@ function createFullJourneyDockerMock(
     }
     if (args[0] === "container" && args[1] === "exec") {
       const container = runtime?.containersById[args[2]];
-      const destination = args[4];
+      const observer = container?.Config.Labels["com.docker.compose.service"]
+        === "browser-db-observer";
+      const destination = observer ? args[7] : args[4];
       const mount = container?.Mounts.find((entry) => entry.Destination === destination);
-      if (!resourcesActive || !container || !mount || mount.Type !== "bind") {
+      const exactCommand = observer
+        ? args.length === 8 && args[3] === "node" && args[4] === "-e"
+          && args[5].includes('require("node:crypto")') && args[6] === "--"
+          && destination === "/app/browser-db-observer.mjs"
+        : args.length === 5 && args[3] === "sha256sum";
+      if (!resourcesActive || !container || !exactCommand || !mount
+        || mount.Type !== "bind" || mount.RW !== false) {
         throw new Error("Mock live fixture execution escaped its exact bind.");
       }
-      return `${sha256(await readFile(mount.Source))}  ${destination}\n`;
+      const digest = sha256(await readFile(mount.Source));
+      return observer ? digest : digest + "  " + destination;
     }
     if (args[0] === "ps") {
       if (args.some((entry) => entry.startsWith("label=io.clean-pay.event-barrier="))) {

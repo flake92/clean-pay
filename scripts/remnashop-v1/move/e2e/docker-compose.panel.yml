@@ -1,0 +1,52 @@
+# A real, empty Remnawave panel and the stand-ins from edge.mjs.
+name: move-e2e-panel
+services:
+  remnawave:
+    image: ${PANEL_IMAGE:?}
+    container_name: remnawave
+    hostname: remnawave
+    env_file: panel.env
+    volumes: [valkey-socket:/var/run/valkey, ./edge:/edge:ro]
+    ports: ["127.0.0.1:3000:3000"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:3001/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+    depends_on:
+      remnawave-db: { condition: service_healthy }
+      remnawave-redis: { condition: service_healthy }
+    networks: [remnawave-network]
+  remnawave-db:
+    image: public.ecr.aws/docker/library/postgres@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636
+    container_name: remnawave-db
+    env_file: panel.env
+    volumes: [remnawave-db-data:/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      retries: 20
+    networks: [remnawave-network]
+  remnawave-redis:
+    image: ghcr.io/valkey-io/valkey@sha256:de31910896150d5e754a07d57d227cfdde4e258ddd0d1aa4607f2d2f95843715
+    command: valkey-server --save "" --appendonly no --maxmemory-policy noeviction --unixsocket /var/run/valkey/valkey.sock --unixsocketperm 777 --port 0
+    volumes: [valkey-socket:/var/run/valkey]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "-s", "/var/run/valkey/valkey.sock", "ping"]
+      interval: 3s
+      retries: 20
+    networks: [remnawave-network]
+  edge:
+    image: public.ecr.aws/docker/library/node@sha256:a5f4366e834695d5f363b920c104953a535d3a9864d1bdf74566a0ebe01daee5
+    command: node /edge/edge.mjs
+    volumes: [./edge:/edge:ro]
+    ports: ["127.0.0.1:8025:8080", "127.0.0.1:443:443"]
+    networks:
+      remnawave-network:
+        aliases: [api.yookassa.ru, shop.ci.clean-pay.dev]
+networks:
+  remnawave-network:
+    name: remnawave-network
+volumes:
+  remnawave-db-data:
+  valkey-socket:

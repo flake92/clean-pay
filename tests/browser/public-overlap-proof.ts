@@ -108,6 +108,8 @@ async function evaluatePublicCharacterizationOverlap(
     pngSha256: string;
     projectedManifestSha256: string;
   }>> = [];
+  const differingCases: string[] = [];
+  let firstProjectedMismatch: string | undefined;
   for (const project of PUBLIC_OVERLAP_PROJECTS) {
     for (const route of PUBLIC_OVERLAP_ROUTES) {
       const directory = `${project}/${route.id}`;
@@ -128,24 +130,23 @@ async function evaluatePublicCharacterizationOverlap(
           actualApplicationOrigin: expectedCandidateOrigin,
         },
       );
-      if (!projected.expected.equals(projected.actual)) {
-        const marker = createPublicOverlapProjectedMismatchMarker(
-          directory,
-          projected.expected,
-          projected.actual,
-        );
-        throw new Error(`Projected public characterization JSON differs. ${marker}`);
-      }
-      if (!baselinePng.equals(candidatePng)) {
-        throw new Error(`Public characterization PNG bytes differ for ${directory}.`);
-      }
-      if (!baselineConsole.equals(candidateConsole)) {
-        throw new Error(`Public characterization console bytes differ for ${directory}.`);
-      }
       assertManifestArtifactBinding(baselineManifest, baselinePng, project, route);
       assertManifestArtifactBinding(candidateManifest, candidatePng, project, route);
       assertConsoleArtifact(baselineConsole, project, route);
       assertConsoleArtifact(candidateConsole, project, route);
+      const differences = [];
+      if (!projected.expected.equals(projected.actual)) {
+        differences.push("json");
+        firstProjectedMismatch ??= createPublicOverlapProjectedMismatchMarker(
+          directory, projected.expected, projected.actual,
+        );
+      }
+      if (!baselinePng.equals(candidatePng)) differences.push("png");
+      if (!baselineConsole.equals(candidateConsole)) differences.push("console");
+      if (differences.length > 0) {
+        differingCases.push("CLEAN_PAY_PUBLIC_CASE_DIFF " + directory + " " + differences.join(","));
+        continue;
+      }
       comparisons.push(Object.freeze({
         case: directory,
         consoleSha256: sha256(baselineConsole),
@@ -156,11 +157,18 @@ async function evaluatePublicCharacterizationOverlap(
   }
 
   if (
-    comparisons.length !== 42
+    comparisons.length + differingCases.length !== 42
     || PUBLIC_OVERLAP_CAPTURE_POLICY.artifactPaths.length !== 126
     || PUBLIC_OVERLAP_ARTIFACT_NAMES.length !== 3
   ) {
     throw new Error("Public overlap proof did not consume the exact 42-case/126-artifact ledger.");
+  }
+  if (differingCases.length !== 0) {
+    throw new Error([
+      "Exact public comparison differs after checking all 42 cases.",
+      ...(firstProjectedMismatch ? [firstProjectedMismatch] : []),
+      ...differingCases,
+    ].join("\n"));
   }
   const comparisonBytes = Buffer.from(`${JSON.stringify(comparisons)}\n`, "utf8");
   const receipt = Object.freeze({

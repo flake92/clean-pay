@@ -1,3 +1,10 @@
+import Link from "next/link";
+import { V1LoginPage } from "@/app/_components/v1-pages";
+import { remnashopV1Enabled } from "@/shared/edge/remnashop-v1-mode";
+import { NativeEmailPreview } from "@/app/auth/v1/email/native-email-preview";
+import { loadNativeEmailAvailability } from "@/app/auth/v1/email/load-native-email-availability";
+import { nativeEmailPreviewEnabled } from "@/app/auth/v1/email/preview-enabled";
+
 import { AuthTurnstileProvider, LoginForm, TelegramLoginButton } from "@/frontend/components/auth-forms";
 import { AuthShell } from "@/frontend/components/auth-shell";
 import { safeRedirectPath } from "@/shared/auth/redirect-policy";
@@ -24,6 +31,8 @@ export default async function LoginPage({
   searchParams,
 }: {
   searchParams: Promise<{
+    native?: string | string[];
+    ended?: string | string[];
     auth?: string | string[];
     redirect_to?: string | string[];
   }>;
@@ -35,6 +44,27 @@ export default async function LoginPage({
   const redirectTo = safeRedirectPath(rawRedirect) ?? "/cabinet";
   const initialError = loginError(firstSearchParam(params.auth));
 
+  if (remnashopV1Enabled(process.env)) return <V1LoginPage redirectTo={redirectTo} ended={params.ended !== undefined} />;
+
+  const nativePreview = nativeEmailPreviewEnabled(process.env);
+  if (nativePreview && params.native === "email") {
+    const availability = await loadNativeEmailAvailability();
+    return (
+      <AuthShell title="Вход по коду" description="Тестовый кабинет RemnaShop. Используйте адрес тестового аккаунта.">
+        {availability.kind === "available" ? (
+          <NativeEmailPreview turnstileSiteKey={availability.turnstileSiteKey} />
+        ) : (
+          <>
+            <p role="status">{availability.kind === "unsupported-challenge"
+              ? "Проверка безопасности RemnaShop пока не поддерживается в тестовом входе."
+              : "Сейчас вход по коду недоступен."}</p>
+            <Link href="/login">Вернуться к обычному входу</Link>
+          </>
+        )}
+      </AuthShell>
+    );
+  }
+
   return (
     <AuthTurnstileProvider enabled={turnstileEnabled} siteKey={turnstileSiteKey}>
       <AuthShell
@@ -43,6 +73,7 @@ export default async function LoginPage({
         title="Вход"
       >
         <LoginForm initialError={initialError} redirectTo={redirectTo} />
+        {nativePreview ? <Link href="/login?native=email">Тестовый вход по коду</Link> : null}
       </AuthShell>
     </AuthTurnstileProvider>
   );

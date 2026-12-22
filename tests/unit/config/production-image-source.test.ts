@@ -118,11 +118,13 @@ describe("production image source selection", () => {
     );
   });
 
-  it("pins both build roots to one multi-platform Node index digest", () => {
+  it("pins separate build and shell-free runtime roots to exact multi-platform indexes", () => {
     const pinnedBase =
       "node:24.22.0-bookworm-slim@sha256:a5f4366e834695d5f363b920c104953a535d3a9864d1bdf74566a0ebe01daee5";
 
-    expect(dockerfile.match(new RegExp(pinnedBase, "g"))).toHaveLength(2);
+    expect(dockerfile.match(new RegExp(pinnedBase, "g"))).toHaveLength(1);
+    expect(dockerfile).toMatch(/^FROM gcr\.io\/distroless\/nodejs24-debian13@sha256:[a-f0-9]{64} AS runtime-base$/m);
+    expect(dockerfile.match(/^USER 1001:1001$/gm)).toHaveLength(2);
     expect(dockerfile).not.toMatch(/^FROM node:24\.22\.0-bookworm-slim AS/m);
     expect(readFileSync("deploy.sh", "utf8")).toContain(
       `NODE_TOOLING_IMAGE="${pinnedBase}"`,
@@ -269,7 +271,7 @@ describe("production image source selection", () => {
     expect(workflow).toContain('candidate_tag="candidate-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"');
     expect(workflow).toContain("Promotion checkout may differ from the staged source only by the exact-image approval policy");
     expect(workflow).toContain(
-      'git show "${SOURCE_REVISION}:security/container-vulnerability-exceptions.json"',
+      'git show "${SOURCE_REVISION}:security/container-vulnerability-policy-distroless.json"',
     );
     expect(workflow).toContain(
       "approval must be added only after staged evidence review",
@@ -316,13 +318,17 @@ describe("production image source selection", () => {
     expect(candidateSmoke).toContain(
       "20260825220000_add_payment_retention_hold_lifecycle",
     );
-    expect(candidateSmoke).toContain(
-      'rm -rf "$partial/prisma/migrations/20260825230000_guard_retention_mutations"',
+    const preGuardFixture = readFileSync(
+      "scripts/security/fixtures/rehearse-pre-guard-migrations.mjs",
+      "utf8",
     );
-    expect(candidateSmoke).not.toContain(
-      'rm -rf "$partial/prisma/migrations/20260825220000_add_payment_retention_hold_lifecycle"',
+    expect(candidateSmoke).toContain("/run/cleanpay-pre-guard.mjs");
+    expect(preGuardFixture).toContain(
+      'const EXCLUDED_GUARD = "20260825230000_guard_retention_mutations"',
     );
-    expect(candidateSmoke.match(/rm -rf "\$partial\/prisma\/migrations\//gu)).toHaveLength(1);
+    expect(preGuardFixture).not.toContain("20260825220000_add_payment_retention_hold_lifecycle");
+    expect(preGuardFixture.match(/rmSync\(join\(partial, "prisma", "migrations", EXCLUDED_GUARD\)/gu))
+      .toHaveLength(1);
     expect(candidateSmoke).toContain("stop exactly at the pre-guard head");
     expect(candidateSmoke).toContain(
       "migration_name = '20260825230000_guard_retention_mutations' AND finished_at IS NOT NULL AND rolled_back_at IS NULL",

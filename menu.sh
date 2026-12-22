@@ -200,6 +200,26 @@ load_settings() {
   RS_COMPOSE="$REMNASHOP_DIR/docker-compose.yml"
   RW_CONTAINER=$(env_get "$MENU_CONF" REMNAWAVE_CONTAINER remnawave)
   RW_DB=$(env_get "$MENU_CONF" REMNAWAVE_DB_CONTAINER remnawave-db)
+  REMNAWAVE_MIN_VERSION=2.8.0
+  REMNAWAVE_MAJOR=2
+  if rs_v1; then
+    # RemnaShop 1.2 keeps its own folder and database; the fork's stay for a way back.
+    REMNAWAVE_MIN_VERSION=3.0.0
+    REMNAWAVE_MAJOR=3
+    RS_WORKER=remnashop-worker
+    RS_SCHEDULER=remnashop-scheduler
+    RS_V1_DIR=$(container_field "$RS_API" '{{index .Config.Labels "com.docker.compose.project.working_dir"}}')
+    RS_V1_DIR=${RS_V1_DIR:-$(dirname -- "$ROOT_DIR")/remnashop-v1}
+    RS_V1_DB=$(env_get "$RS_V1_DIR/.env" DATABASE_NAME remnashop_v1)
+  fi
+}
+
+# After the move to RemnaShop 1.2 (docs/remnashop-1.2-move.ru.md).
+rs_v1() { [ "$(cp_env CLEAN_PAY_REMNASHOP_API)" = v1 ]; }
+
+# The fork's actions would start the old shop over the new one.
+rs_fork_only() {
+  ! rs_v1 || die 'Clean Pay работает с RemnaShop 1.2, а этот пункт — для прежнего форка: он запустил бы старый магазин поверх нового. Ничего не изменено. Как обновлять RemnaShop 1.2: docs/remnashop-1.2-move.ru.md, раздел «После переезда».'
 }
 
 save_settings() {
@@ -293,7 +313,7 @@ human_mb() { awk -v mb="$1" 'BEGIN { if (mb >= 1024) printf "%.1f ГБ", mb / 10
 human_size() { du -sh -- "$1" 2>/dev/null | awk '{print $1}'; }
 
 db_query() {
-  docker exec "$1" sh -c 'exec psql -v ON_ERROR_STOP=1 -Atq -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "$1"' sh "$2"
+  docker exec "$1" sh -c 'exec psql -v ON_ERROR_STOP=1 -Atq -U "$POSTGRES_USER" -d "${2:-$POSTGRES_DB}" -c "$1"' sh "$2" "${3:-}"
 }
 
 journal() {
@@ -353,19 +373,22 @@ print_summary() {
   fi
   summary_component 'Clean Pay' "$app" "${rev:+версия $rev}"
   summary_component 'Remnashop' "$RS_API" "${rs_rev:+версия $rs_rev}"
-  if [ -n "$rs_rev" ] && [ -r "$REMNASHOP_DIR/.env" ]; then
+  if [ -n "$rs_rev" ] && ! rs_v1 && [ -r "$REMNASHOP_DIR/.env" ]; then
     local bulk_problem
     bulk_problem=$(rs_bulk_email_problem "$REMNASHOP_DIR/.env")
     [ -z "$bulk_problem" ] || printf '  %s %s%s — пункт 12 «SMTP рассылок»%s\n' \
       "$(pad 'Рассылка' 11)" "$C_YELLOW" "$bulk_problem" "$C_RESET"
   fi
   # A Remnashop updated by an older menu has no VAPID keys: push stays off.
-  if [ -n "$rs_rev" ] && [ -r "$REMNASHOP_DIR/.env" ] \
+  if [ -n "$rs_rev" ] && ! rs_v1 && [ -r "$REMNASHOP_DIR/.env" ] \
     && [ -z "$(env_get "$REMNASHOP_DIR/.env" WEB_PUSH_VAPID_PUBLIC_KEY)" ] \
     && [ "$(rev_num "$(db_query "$RS_DB" 'SELECT version_num FROM alembic_version' 2>/dev/null || true)")" \
       -ge 60 ]; then
     printf '  %s %sнет ключей Web Push — пункт 11 «Связать с Clean Pay» создаст их%s\n' \
       "$(pad 'Push' 11)" "$C_YELLOW" "$C_RESET"
+  fi
+  if [ "$(mv_stage)" -gt 0 ] && [ "$(mv_stage)" -lt "$MV_STEPS" ]; then
+    printf '  %s %sне закончен: шаг %s из %s — пункт 19%s\n' "$(pad 'Переезд' 11)" "$C_YELLOW" "$(mv_stage)" "$MV_STEPS" "$C_RESET"
   fi
   if docker_ok && container_exists "$RW_CONTAINER"; then
     summary_component 'Remnawave' "$RW_CONTAINER" "$(rw_version_text "$rw_ver")"
@@ -412,14 +435,23 @@ show_status() {
   fi
 
   printf '\n  %sRemnashop%s\n' "$C_BOLD" "$C_RESET"
-  kv 'Каталог' "$REMNASHOP_DIR"
+  if rs_v1; then
+    kv 'Режим' 'официальный RemnaShop 1.2'
+    kv 'Каталог' "$RS_V1_DIR"
+  else
+    kv 'Каталог' "$REMNASHOP_DIR"
+  fi
   if docker_ok; then
     status_line "$RS_API" "$RS_API" "$( container_exists "$RS_API" && printf 'ревизия %s' "$(short "$(container_revision "$RS_API")")" )"
     status_line "$RS_WORKER" "$RS_WORKER"
     status_line "$RS_SCHEDULER" "$RS_SCHEDULER"
     status_line "$RS_DB" "$RS_DB"
     status_line remnashop-redis remnashop-redis
-    if container_running "$RS_DB"; then
+    if rs_v1; then
+      status_line remnashop-telegram remnashop-telegram
+      kv 'Образ' "$(container_field "$RS_API" '{{.Config.Image}}')"
+      kv 'База' "$RS_V1_DB (схема $(db_query "$RS_DB" 'SELECT version_num FROM alembic_version' "$RS_V1_DB" 2>/dev/null || printf '?'))"
+    elif container_running "$RS_DB"; then
       alembic=$(db_query "$RS_DB" 'SELECT version_num FROM alembic_version' 2>/dev/null || true)
       if container_exists "$RS_API"; then
         image_head=$(alembic_head "$(container_field "$RS_API" '{{.Image}}')")
@@ -429,7 +461,7 @@ show_status() {
   fi
 
   printf '\n  %sRemnawave%s\n' "$C_BOLD" "$C_RESET"
-  kv 'Требуется' "панель ≥ $REMNAWAVE_MIN_VERSION, ноды (remnanode) ≥ $REMNANODE_MIN_VERSION"
+  kv 'Требуется' "панель ≥ $REMNAWAVE_MIN_VERSION из ветки $REMNAWAVE_MAJOR.x, ноды (remnanode) ≥ $REMNANODE_MIN_VERSION"
   if docker_ok && container_exists "$RW_CONTAINER"; then
     status_line "$RW_CONTAINER" "$RW_CONTAINER" "образ $(container_field "$RW_CONTAINER" '{{.Config.Image}}')"
     status_line "$RW_DB" "$RW_DB"
@@ -504,8 +536,10 @@ check_server() {
   local rw_ver
   if docker_ok && container_running "$RW_CONTAINER"; then
     rw_ver=$(rw_version "$RW_CONTAINER")
-    if [ -n "$rw_ver" ] && version_ge "$rw_ver" "$REMNAWAVE_MIN_VERSION"; then ok "Remnawave $rw_ver (нужно ≥ $REMNAWAVE_MIN_VERSION)"
-    else err "Remnawave ${rw_ver:-?}: нужна $REMNAWAVE_MIN_VERSION или новее (пункт «Обновить Remnawave»)"; problems=$((problems + 1))
+    if [ -n "$rw_ver" ] && rw_supported "$rw_ver"; then ok "Remnawave $rw_ver (нужно ≥ $REMNAWAVE_MIN_VERSION)"
+    elif [ "${rw_ver%%.*}" = "$REMNAWAVE_MAJOR" ]; then
+      err "Remnawave $rw_ver: нужна $REMNAWAVE_MIN_VERSION или новее (пункт «Обновить Remnawave»)"; problems=$((problems + 1))
+    else err "Remnawave ${rw_ver:-?}: этому магазину нужна ветка $REMNAWAVE_MAJOR.x (docs/remnashop-1.2-move.ru.md)"; problems=$((problems + 1))
     fi
   else
     note "Remnawave не на этом сервере: убедитесь, что панель ≥ $REMNAWAVE_MIN_VERSION."
@@ -568,7 +602,7 @@ copy_config() {
 dump_database() {
   local container=$1 output=$2
   docker exec "$container" sh -c \
-    'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --format=custom --no-password' > "$output"
+    'exec pg_dump -U "$POSTGRES_USER" -d "${1:-$POSTGRES_DB}" --format=custom --no-password' sh "${3:-}" > "$output"
 }
 
 dump_roles() {
@@ -585,7 +619,7 @@ verify_dump() {
 
 database_size_mb() {
   local bytes
-  bytes=$(db_query "$1" 'SELECT pg_database_size(current_database())' 2>/dev/null || printf 0)
+  bytes=$(db_query "$1" 'SELECT pg_database_size(current_database())' "${2:-}" 2>/dev/null || printf 0)
   printf '%d' "$(( ${bytes:-0} / 1048576 ))"
 }
 
@@ -614,6 +648,7 @@ write_manifest() {
       printf 'remnawave_image_id=%s\n' "$(container_field "$RW_CONTAINER" '{{.Image}}')"
       printf 'remnawave_version=%s\n' "$(rw_version "$RW_CONTAINER")"
     fi
+    ! rs_v1 || printf 'remnashop_v1_database=%s\nremnashop_v1_dir=%s\n' "$RS_V1_DB" "$RS_V1_DIR"
     if container_running "$RS_DB"; then
       printf 'remnashop_alembic=%s\n' "$(db_query "$RS_DB" 'SELECT version_num FROM alembic_version' 2>/dev/null)"
     fi
@@ -635,6 +670,7 @@ backup_create() {
   need=512
   if container_running "$cp_pg"; then need=$(( need + $(database_size_mb "$cp_pg") )); fi
   if [ -n "$rs_db" ]; then need=$(( need + $(database_size_mb "$rs_db") )); fi
+  if [ -n "$rs_db" ] && rs_v1; then need=$(( need + $(database_size_mb "$rs_db" "$RS_V1_DB") )); fi
   if container_running "$RW_DB"; then need=$(( need + $(database_size_mb "$RW_DB") )); fi
   if ! mkdir -p "$BACKUP_DIR" || ! chmod 700 "$BACKUP_DIR"; then die "Не удалось создать $BACKUP_DIR"; fi
   free=$(free_mb "$BACKUP_DIR")
@@ -675,6 +711,26 @@ backup_create() {
   if [ -f "$RS_COMPOSE" ] || [ -f "$REMNASHOP_DIR/.env" ]; then
     say '  Remnashop: настройки…'
     copy_config "$dir/config/remnashop" "$REMNASHOP_DIR/.env" "$RS_COMPOSE"
+    items=$((items + 1))
+  fi
+
+  if rs_v1; then
+    [ -n "$rs_db" ] || { mv -- "$dir" "$dir.FAILED"; die "PostgreSQL магазина ($RS_DB) не запущен — без базы RemnaShop 1.2 копия неполная."; }
+    say '  RemnaShop 1.2: база данных…'
+    dump_database "$rs_db" "$dir/remnashop-v1.dump" "$RS_V1_DB" \
+      || { mv -- "$dir" "$dir.FAILED"; die "pg_dump базы $RS_V1_DB завершился ошибкой."; }
+    entries=$(verify_dump "$rs_db" "$dir/remnashop-v1.dump") \
+      || { mv -- "$dir" "$dir.FAILED"; die 'Дамп RemnaShop 1.2 не читается (pg_restore --list).'; }
+    ok "remnashop-v1.dump — $(human_size "$dir/remnashop-v1.dump"), объектов: $entries"
+    say '  RemnaShop 1.2: настройки…'
+    copy_config "$dir/config/remnashop-v1" "$RS_V1_DIR/.env" "$RS_V1_DIR/docker-compose.yml" "$RS_V1_DIR/docker-compose.override.yml"
+    if docker exec "$RS_API" tar -C /opt/remnashop/media --exclude=./backups -czf - . > "$dir/remnashop-v1-media.tar.gz" 2>/dev/null; then
+      ok 'загруженные файлы RemnaShop сохранены'
+    else rm -f -- "$dir/remnashop-v1-media.tar.gz"; warn 'загруженные файлы (картинки) не сохранены: контейнер remnashop не отвечает'
+    fi
+    # Without APP_CRYPT_KEY the payment settings in the dump cannot be read.
+    [ -f "$dir/config/remnashop-v1/.env" ] \
+      || { mv -- "$dir" "$dir.FAILED"; die "Не найден $RS_V1_DIR/.env — без него настройки платёжных систем не восстановить."; }
     items=$((items + 1))
   fi
 
@@ -735,7 +791,7 @@ backup_verify() {
     [ -f "$dump" ] || continue
     case "$(basename -- "$dump")" in
       clean-pay.dump) container=$(cp_container postgres) ;;
-      remnashop.dump) container=$RS_DB ;;
+      remnashop.dump|remnashop-v1.dump) container=$RS_DB ;;
       remnawave.dump) container=$RW_DB ;;
       *) continue ;;
     esac
@@ -826,7 +882,32 @@ EOF
       fi
     fi
   fi
-  if [ -f "$dir/remnashop.dump" ]; then
+  if [ -f "$dir/remnashop-v1.dump" ]; then
+    local v1_db v1_dir
+    v1_db=$(env_get "$dir/manifest.txt" remnashop_v1_database remnashop_v1)
+    v1_dir=$(env_get "$dir/manifest.txt" remnashop_v1_dir '<папка RemnaShop 1.2>')
+    cat <<EOF
+
+  ${C_CYAN}RemnaShop 1.2${C_RESET}
+  1. Остановите сервисы (база продолжает работать):
+     docker stop remnashop remnashop-telegram remnashop-worker remnashop-scheduler
+  2. Восстановите базу $v1_db (команды стирают её нынешнее содержимое):
+     docker exec $RS_DB sh -c 'exec psql -v ON_ERROR_STOP=1 -U "\$POSTGRES_USER" -d template1 -c "DROP DATABASE IF EXISTS $v1_db WITH (FORCE)" -c "CREATE DATABASE $v1_db TEMPLATE template0"'
+     docker exec -i $RS_DB sh -c 'exec pg_restore -U "\$POSTGRES_USER" -d $v1_db --single-transaction' < $dir/remnashop-v1.dump
+  3. Верните настройки из копии:
+     cp -p $dir/config/remnashop-v1/.env $dir/config/remnashop-v1/docker-compose*.yml $v1_dir/
+  4. Запустите: cd $v1_dir && docker compose up -d --no-deps remnashop remnashop-telegram remnashop-worker remnashop-scheduler
+EOF
+    if [ -f "$dir/remnashop-v1-media.tar.gz" ]; then
+      printf '  5. Верните загруженные файлы:\n     docker exec -i remnashop tar -C /opt/remnashop/media -xzf - < %s/remnashop-v1-media.tar.gz\n' "$dir"
+    fi
+    [ ! -f "$dir/remnashop.dump" ] \
+      || note 'remnashop.dump в этой копии — база форка до переезда. Она нужна только для отката: docs/remnashop-1.2-move.ru.md.'
+  elif rs_v1; then
+    say ''
+    warn 'Эта копия сделана до переезда на RemnaShop 1.2: Remnashop и панель из неё — это откат на форк.'
+    note 'Выполняйте его целиком по docs/remnashop-1.2-move.ru.md, раздел «Откат». Новые оплаты и продления при этом пропадут.'
+  elif [ -f "$dir/remnashop.dump" ]; then
     cat <<EOF
 
   ${C_CYAN}Remnashop${C_RESET}
@@ -845,8 +926,9 @@ EOF
   ${C_CYAN}Remnawave${C_RESET} (версия в копии: $(env_get "$dir/manifest.txt" remnawave_version '?'))
   1. Остановите панель (база продолжает работать):
      docker stop $RW_CONTAINER
-  2. Восстановите базу:
-     docker exec -i $RW_DB sh -c 'exec pg_restore -U "\$POSTGRES_USER" -d "\$POSTGRES_DB" --clean --if-exists --single-transaction' < $dir/remnawave.dump
+  2. Восстановите базу (команды стирают её нынешнее содержимое):
+     docker exec $RW_DB sh -c 'exec psql -v ON_ERROR_STOP=1 -U "\$POSTGRES_USER" -d template1 -c "DROP DATABASE IF EXISTS \$POSTGRES_DB WITH (FORCE)" -c "CREATE DATABASE \$POSTGRES_DB TEMPLATE template0"'
+     docker exec -i $RW_DB sh -c 'exec pg_restore -U "\$POSTGRES_USER" -d "\$POSTGRES_DB" --single-transaction' < $dir/remnawave.dump
   3. Верните ту же версию панели: тег образа в docker-compose.yml панели —
      $(env_get "$dir/manifest.txt" remnawave_version '<версия из manifest.txt>'); прежние настройки — $dir/config/remnawave/
   4. Запустите: docker compose up -d в каталоге панели
@@ -894,7 +976,7 @@ cp_install() {
   sh "$DEPLOY_SCRIPT" configure || die 'Настройка не завершена — ничего не установлено.'
   load_settings
   # the key Clean Pay just generated must reach Remnashop before the compatibility check
-  if container_exists "$RS_API"; then
+  if ! rs_v1 && container_exists "$RS_API"; then
     rs_secure_env
     rs_sync_auth_key restart \
       || warn 'Ключ не перенесён — установка остановится на проверке совместимости Remnashop.'
@@ -1115,6 +1197,12 @@ rev_num() {
 # so this order is safe; the other order would fail the compatibility check.
 cp_check_remnashop_floor() {
   local target=$1 floor current
+  if rs_v1; then
+    git -C "$ROOT_DIR" cat-file -e "$target:src/shared/edge/remnashop-v1-mode.ts" 2>/dev/null \
+      || die "Версия $(cp_version_at "$target") не умеет работать с RemnaShop 1.2. Ничего не изменено."
+    ok 'Версия поддерживает RemnaShop 1.2'
+    return 0
+  fi
   floor=$(git -C "$ROOT_DIR" show "$target:deploy/prod/prepare-remnashop-rollout.sh" 2>/dev/null \
     | sed -n 's/^repository_minimum_revision=\([0-9][0-9]*\)$/\1/p')
   [ -n "$floor" ] || return 0
@@ -1193,7 +1281,7 @@ cp_update() {
 
   step 3 6 'Резервная копия'
   require_backup "before-clean-pay-$(short "$target")"
-  if container_exists "$RS_API"; then
+  if ! rs_v1 && container_exists "$RS_API"; then
     rs_secure_env
     rs_sync_auth_key restart || die 'Без общего ключа установка не пройдёт проверку Remnashop. Код ещё не переключён.'
   fi
@@ -1253,7 +1341,7 @@ cp_update() {
     if [ "$traceable" = yes ]; then
       cp_prune_release_images "$target" "${old_image##*:}" "${old_image%:*}" "${old_migration_image%:*}"
     fi
-    rs_push_keys_followup
+    rs_v1 || rs_push_keys_followup
     note 'Проверьте вход, создание платежа и выдачу подписки.'
     return 0
   fi
@@ -1493,6 +1581,7 @@ rs_adopt_files() {
 }
 
 rs_update() {
+  rs_fork_only
   title 'Обновление Remnashop' 'Копия → сборка образа → миграции (если есть) → перезапуск API, worker и scheduler'
   need_docker
   [ -f "$RS_COMPOSE" ] || die "Не найден $RS_COMPOSE. Для новой установки используйте «Установить Remnashop с нуля»."
@@ -1759,6 +1848,7 @@ rs_bulk_email_hint() {
 
 # Menu item: the separate SMTP account for notification copies and news (BULK_EMAIL_*).
 rs_bulk_email() {
+  rs_fork_only
   title 'SMTP рассылок Remnashop' 'Отдельный ящик для копий уведомлений и новостей; коды входа идут через основной SMTP'
   need_docker
   local env="$REMNASHOP_DIR/.env" host port security user password from name rate
@@ -1880,6 +1970,7 @@ rs_sync_auth_key() {
 
 # Menu item: everything Clean Pay needs from the local Remnashop, then the real check.
 rs_link() {
+  rs_fork_only
   title 'Связь Clean Pay ↔ Remnashop' 'Права .env → общий ключ → ключи Web Push → проверка совместимости'
   need_docker
   cp_installed || die 'Clean Pay не установлен (нет deploy/prod/.env).'
@@ -1896,6 +1987,7 @@ rs_link() {
 }
 
 rs_install() {
+  rs_fork_only
   title 'Установка Remnashop с нуля' 'Исходники → образ → .env → база → миграции → запуск'
   need_docker
   if [ -f "$RS_COMPOSE" ] || [ -f "$REMNASHOP_DIR/.env" ] || container_exists "$RS_API"; then
@@ -1991,6 +2083,9 @@ EOF
 
 version_ge() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | sed -n '1p')" = "$2" ]; }
 
+# The fork finds panel users by UUID, which 3.0 dropped; RemnaShop 1.2 needs 3.x.
+rw_supported() { [ "${1%%.*}" = "$REMNAWAVE_MAJOR" ] && version_ge "$1" "$REMNAWAVE_MIN_VERSION"; }
+
 # Version from the backend package; works for a running container or an image.
 rw_version() {
   docker exec "$1" node -p "require('/opt/app/package.json').version" 2>/dev/null || true
@@ -2005,8 +2100,8 @@ rw_image_version() {
 rw_version_text() {
   local version=$1
   if [ -z "$version" ]; then printf '%s?%s' "$C_YELLOW" "$C_RESET"
-  elif version_ge "$version" "$REMNAWAVE_MIN_VERSION"; then printf '%s' "$version"
-  else printf '%s%s — нужна %s или новее%s' "$C_RED" "$version" "$REMNAWAVE_MIN_VERSION" "$C_RESET"
+  elif rw_supported "$version"; then printf '%s' "$version"
+  else printf '%s%s — нужна %s или новее из ветки %s.x%s' "$C_RED" "$version" "$REMNAWAVE_MIN_VERSION" "$REMNAWAVE_MAJOR" "$C_RESET"
   fi
 }
 
@@ -2070,7 +2165,7 @@ rw_update() {
     die "Версия ${target:-?} ниже требуемой $REMNAWAVE_MIN_VERSION — обновление отменено."
   fi
   if [ -n "$current" ] && [ "${target%%.*}" != "${current%%.*}" ]; then
-    die "Смена мажорной версии ($current → $target) — только по официальной инструкции Remnawave."
+    die "Смена мажорной версии ($current → $target) отменена. Форк Remnashop не работает с Remnawave 3.x: панель обновляют только во время переезда, docs/remnashop-1.2-move.ru.md."
   fi
   if [ -n "$current" ] && ! version_ge "$target" "$current"; then
     die "Образ $target старее работающего $current — обновление отменено."
@@ -2157,6 +2252,12 @@ edit_settings() {
   done
 }
 
+# ─── Переезд на RemnaShop 1.2 ───────────────────────────────────────────────
+
+# Read whole before use, so an update that replaces the file does not disturb it.
+# shellcheck source=scripts/remnashop-v1/move/menu-move.sh
+. "$ROOT_DIR/scripts/remnashop-v1/move/menu-move.sh"
+
 # ─── Главное меню ───────────────────────────────────────────────────────────
 
 offer_screen() {
@@ -2213,6 +2314,7 @@ main_menu() {
     menu_item 10 'Установить Remnashop с нуля' 'копия'
     menu_item 11 'Связать с Clean Pay: права .env, общий ключ, проверка'
     menu_item 12 'SMTP рассылок: копии уведомлений и новости на e-mail' 'копия'
+    menu_item 19 'Переезд на официальный RemnaShop 1.2 и откат' 'копия'
     menu_section "REMNAWAVE (панель ≥ $REMNAWAVE_MIN_VERSION, ноды ≥ $REMNANODE_MIN_VERSION)"
     menu_item 13 'Обновить Remnawave' 'копия'
     menu_section 'РЕЗЕРВНЫЕ КОПИИ'
@@ -2248,6 +2350,7 @@ main_menu() {
       16) run_view show_restore ;;
       17) run_view show_zdt ;;
       18) edit_settings ;;
+      19) mv_menu; continue ;;
       0|q|й|exit|выход) say ''; exit 0 ;;
       '') continue ;;
       *) warn 'Нет такого пункта.' ;;
@@ -2275,8 +2378,12 @@ Clean Pay — меню установки, обновления и резерв�
   ./menu.sh remnashop-link     связать Remnashop с Clean Pay (права .env, общий ключ, проверка)
   ./menu.sh remnashop-bulk-email  SMTP рассылок Remnashop (копии уведомлений и новости)
   ./menu.sh remnawave-update   обновить панель Remnawave
+  ./menu.sh move-prepare       подготовить переезд на RemnaShop 1.2 (сайт работает)
+  ./menu.sh move-check         проверить базу перед переездом (сайт работает)
+  ./menu.sh move               начать или продолжить переезд
+  ./menu.sh move-rollback      откатить переезд
 
-  Требования: Remnawave ≥ 2.8.0, ноды remnanode ≥ 2.8.0.
+  Требования: Remnawave 2.x не ниже 2.8.0 (для RemnaShop 1.2 — 3.x), ноды remnanode ≥ 2.8.0.
 EOF
 }
 
@@ -2295,6 +2402,10 @@ case "${1:-menu}" in
   remnashop-link) run_action rs_link ;;
   remnashop-bulk-email) run_action rs_bulk_email ;;
   remnawave-update) run_action rw_update ;;
+  move-prepare) run_action mv_prepare ;;
+  move-check) run_action mv_check ;;
+  move) run_action mv_run ;;
+  move-rollback) run_action mv_rollback ;;
   help|-h|--help) usage ;;
   *) usage; exit 1 ;;
 esac

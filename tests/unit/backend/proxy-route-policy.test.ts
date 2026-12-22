@@ -33,6 +33,9 @@ describe("proxy route classification policy", () => {
       "/invite/Friend42",
     ].every(isPublicPath)).toBe(true);
     expect(isPublicPath("/auth/session/recovery-fake")).toBe(false);
+    expect(isPublicPath("/auth/v1/session/gifts/metadata")).toBe(true);
+    expect(isPublicPath("/auth/v1/session/gifts/redeem")).toBe(false);
+    expect(isPublicPath("/auth/v1/session/gifts/metadata/extra")).toBe(false);
     expect(isEmailVerificationAllowedPath("/verify-email")).toBe(true);
     expect(isEmailVerificationAllowedPath("/register/verify-email")).toBe(true);
     expect(isRemovedBrowserTransportPath("/api/bff/payments/status")).toBe(true);

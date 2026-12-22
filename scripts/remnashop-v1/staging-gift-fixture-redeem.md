@@ -1,0 +1,9 @@
+# Fixture-only gift redemption
+
+POST /auth/v1/session/gifts/staging-redeem takes a code and a stable operationId in a JSON body. It verifies the native OTP identity and current session, scopes the lookup to the verified origin, and submits only the keyed digest. The response is private, not cacheable, and does not contain the code. No client-supplied recipient, price, duration, or panel ID is accepted.
+
+For a dedicated local rehearsal only, provision the checkout / settlement and claim journal templates, then staging-gift-fixture-grant-bridge.sql, staging-gift-fixture-panel-effect.sql and staging-gift-fixture-redeem.sql, in that order. Seed only synthetic recipient state in fixture_panel_state. A distinct fixture link role converts an independently verified, in-scope settled envelope into the fixed 30-day fixture grant. The link role receives only schema USAGE and function EXECUTE on link_fixture_issuance(text,integer,uuid), not panel or journal access. The fixture web role must not have direct grant, panel-state, dispatch or confirmation privileges.
+
+Set CLEAN_PAY_V1_GIFT_FIXTURE_REDEEM=true and CLEAN_PAY_V1_GIFT_FIXTURE_REDEEM_DB_URL to a password-protected PostgreSQL URL on 127.0.0.1 with the exact database cleanpay_gift_checkout_staging and login cleanpay_gift_fixture_claim. Grant this role only CONNECT, schema USAGE, and EXECUTE on redeem_fixture_gift(text,text,integer,uuid,uuid). Use only the independent synthetic fixture keys documented for buyer reveal. Keep these endpoints unavailable in production.
+
+The test-only claim and simulated extension commit together or roll back together. The original verified recipient reusing the same operation can retrieve its recorded result; a different recipient or operation cannot reuse the gift. This is not a real Remnawave mutation or production payment reconciliation. Do not copy fixture roles, state or keys into a live deployment.

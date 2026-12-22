@@ -1,0 +1,66 @@
+name: RemnaShop isolated native read
+on:
+  push:
+    branches:
+      - migration/remnashop-v1.1-remnawave-3.4
+    paths:
+      - ".github/workflows/remnashop-isolated-native-read.yml"
+      - "scripts/remnashop-v1/ci-native-read/**"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: remnashop-isolated-native-read-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  native-read:
+    if: github.repository == 'flake92/clean-pay' && github.ref == 'refs/heads/migration/remnashop-v1.1-remnawave-3.4'
+    name: "Native read with real stock OTP (${{ matrix.label }})"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: "1.1.1"
+            revision: "1058"
+            commit: fd26e04dad7fc3326e1c1527e8a07001a7a4e4bd
+          - label: "1.2.1"
+            revision: "1069"
+            commit: 08521ce2848f52ec94e726cb965edeca0242bc46
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .node-version
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: remnashop/remnashop
+          ref: ${{ matrix.commit }}
+          path: isolated-remnashop
+          persist-credentials: false
+      - name: Prepare pinned sources and test-only tools
+        env:
+          EXPECTED_REMNASHOP: ${{ matrix.commit }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/native-read-evidence"
+          test "$(git -C isolated-remnashop rev-parse HEAD)" = "$EXPECTED_REMNASHOP"
+          python3 -m venv "$RUNNER_TEMP/uv-bootstrap"
+          "$RUNNER_TEMP/uv-bootstrap/bin/pip" install --disable-pip-version-check uv==0.9.18
+          (cd isolated-remnashop/backend; "$RUNNER_TEMP/uv-bootstrap/bin/uv" sync --locked --group dev --no-install-project --python 3.12)
+      - name: One OTP session, owner subscription, logout
+        env:
+          EXPECTED_REMNASHOP: ${{ matrix.commit }}
+          EXPECTED_DB_REVISION: ${{ matrix.revision }}
+        run: bash scripts/remnashop-v1/ci-native-read/run.sh
+      - name: Upload synthetic evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: native-read-${{ matrix.label }}
+          path: ${{ runner.temp }}/native-read-evidence
+          if-no-files-found: warn
+          retention-days: 10

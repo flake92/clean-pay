@@ -10,6 +10,7 @@ import {
 } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { isAnonymousInstallHarnessWarning } from "./public-csp-evidence";
 
 import {
   consoleDiagnostic,
@@ -286,7 +287,7 @@ export const test = playwrightTest.extend<BrowserFixtures, BrowserWorkerFixtures
         const page = await context.newPage();
         replayGuard.bindPrimaryPage(page);
         pages[processIndex] = { page, replayGuard };
-        guards[processIndex] = guardPage(page, applicationOrigin);
+        guards[processIndex] = guardPage(page, applicationOrigin, rendererPolicy === "live-overlap");
       }
       await provide(pages as [
         CharacterizationGuardedPage,
@@ -425,7 +426,7 @@ export const test = playwrightTest.extend<BrowserFixtures, BrowserWorkerFixtures
           pages[role] = entry;
           guarded.push({
             entry,
-            guard: guardPage(page, applicationOrigin),
+            guard: guardPage(page, applicationOrigin, rendererPolicy === "live-overlap"),
             processIndex,
             role,
           });
@@ -545,11 +546,17 @@ export const test = playwrightTest.extend<BrowserFixtures, BrowserWorkerFixtures
   },
 });
 
-function guardPage(page: Page, applicationOrigin: string): PageGuard {
+function guardPage(page: Page, applicationOrigin: string, liveReplay = false): PageGuard {
   initializeConsolePolicy(page);
   const consoleMessages: ReturnType<typeof consoleDiagnostic>[] = [];
   const pageErrors: ReturnType<typeof pageErrorDiagnostic>[] = [];
+  let observedInstallHarnessWarning = false;
   const onConsole = (message: ConsoleMessage) => {
+    if (!observedInstallHarnessWarning
+      && isAnonymousInstallHarnessWarning(liveReplay, page.url(), message.type(), message.text())) {
+      observedInstallHarnessWarning = true;
+      return;
+    }
     const location = message.location();
     const diagnostic = consoleDiagnostic({
       type: message.type(),
@@ -621,6 +628,9 @@ export function characterizationContextOptions(
   if (rendererPolicy !== "canonical" && rendererPolicy !== "live-overlap") {
     throw new Error("Public characterization renderer policy is invalid.");
   }
+  // Enforce the live anonymous transport boundary before navigation.
+  // The replay guard, canonical context and dedicated PWA policy are unchanged.
+  const serviceWorkers = rendererPolicy === "live-overlap" ? "block" : "allow";
   assertExactObjectKeys(configured, EXACT_PROJECT_USE_KEYS, "project.use");
   if (
     typeof configured.baseURL !== "string"
@@ -634,7 +644,7 @@ export function characterizationContextOptions(
     || typeof configured.isMobile !== "boolean"
     || configured.locale !== "ru-RU"
     || configured.screenshot !== "off"
-    || configured.serviceWorkers !== "allow"
+    || configured.serviceWorkers !== serviceWorkers
     || configured.timezoneId !== "Europe/Moscow"
     || configured.trace !== "retain-on-failure"
     || configured.video !== "off"
@@ -685,7 +695,7 @@ export function characterizationContextOptions(
     locale: "ru-RU",
     offline: false,
     reducedMotion: "reduce",
-    serviceWorkers: "allow",
+    serviceWorkers,
     timezoneId: "Europe/Moscow",
     viewport,
   };

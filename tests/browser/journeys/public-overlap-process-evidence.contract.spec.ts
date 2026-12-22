@@ -63,6 +63,59 @@ test("projects only bounded sanitized Playwright failure evidence", () => {
   expect(Object.isFrozen(evidence.testSummary)).toBe(true);
 });
 
+test("diagnoses only exact failed public fixture cases and finite policy classes", () => {
+  const header = "ephemeral paired public characterization overlap capture";
+  const evidenceInput = Buffer.from([
+    "  1) [chromium-390x844] › tests/browser/public-overlap-pair-capture.live.ts:7:5 › "
+      + header + " › install captures both exact read-only roles",
+    "  2) [chromium-768x1024] › tests/browser/public-overlap-pair-capture.live.ts:7:5 › "
+      + header + " › account-name captures both exact read-only roles",
+    "  3) [chromium-1440x900] › public-overlap-pair-capture.live.ts:7:5 › "
+      + header + " › offline captures both exact read-only roles",
+    "Error: Anonymous characterization replay observed 2 transport violation(s): "
+      + "sealed-request, websocket.",
+    "Error: Static CSP evidence for /install must contain exactly 12 blocked chunks "
+      + "followed by 2 blocked inline scripts in capture order.",
+    "Error: Anonymous characterization replay observed 1 transport violation(s): personal-marker.",
+    privateMarker,
+  ].join("\n"));
+  const input = {
+    code: 1, mode: "capture", role: "pair", signal: null, terminationReason: null,
+    stdout: evidenceInput, stdoutBytes: evidenceInput.length, stderr: Buffer.alloc(0), stderrBytes: 0,
+  };
+  const evidence = createPublicOverlapProcessFailureEvidence(input);
+  expect(evidence.classifications).toEqual(expect.arrayContaining([
+    "case-chromium-390x844-install", "case-chromium-1440x900-offline",
+    "replay-sealed-request", "replay-websocket", "static-csp-install",
+  ]));
+  expect(JSON.stringify(evidence)).not.toMatch(/account-name|personal-marker|person@example/);
+  const verification = createPublicOverlapProcessFailureEvidence({ ...input, mode: "verify", role: null });
+  expect(verification.classifications.some((entry: string) => entry.startsWith("case-")
+    || entry.startsWith("static-csp-"))).toBe(false);
+});
+
+test("lists all exact failed comparison cases without copying unknown payloads", () => {
+  const stdout = Buffer.from([
+    "Exact public comparison differs after checking all 42 cases.",
+    "  CLEAN_PAY_PUBLIC_CASE_DIFF chromium-390x844/login json,png",
+    "  CLEAN_PAY_PUBLIC_CASE_DIFF chromium-768x1024/offline console",
+    "  CLEAN_PAY_PUBLIC_CASE_DIFF chromium-390x844/private-case json",
+    "  CLEAN_PAY_PUBLIC_CASE_DIFF chromium-768x1024/install url",
+    "  CLEAN_PAY_PUBLIC_CASE_DIFF chromium-1440x900/support png,png",
+    privateMarker,
+  ].join("\n"));
+  const evidence = createPublicOverlapProcessFailureEvidence({
+    code: 1, mode: "compare", role: null, signal: null, terminationReason: null,
+    stdout, stdoutBytes: stdout.length, stderr: Buffer.alloc(0), stderrBytes: 0,
+  });
+  expect(evidence.classifications).toEqual([
+    "compare-diff-chromium-390x844-login-json",
+    "compare-diff-chromium-390x844-login-png",
+    "compare-diff-chromium-768x1024-offline-console",
+  ]);
+  expect(JSON.stringify(evidence)).not.toMatch(/private-case|person@example/);
+});
+
 test("rejects extra fields, invalid scope and dishonest byte counts", () => {
   const valid = {
     code: 1,

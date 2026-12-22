@@ -1,0 +1,56 @@
+name: RemnaShop 1.2 move
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - scripts/remnashop-v1/move/**
+      - src/app/auth/v1/**
+      - src/app/_composition/**
+      - src/backend/integrations/remnashop/**
+      - deploy.sh
+      - menu.sh
+      - deploy/prod/**
+      - .github/workflows/remnashop-v1-move.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: remnashop-v1-move-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  move:
+    name: Move a fork database and buy a subscription
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .node-version
+      - name: Check out the fork at revision 0064
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: flake92/remnashop
+          ref: 57a6c39b62736411abee3beb60956d6c82f36a00
+          path: .move-e2e/fork
+          persist-credentials: false
+      - name: Check out RemnaShop 1.2.1
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: remnashop/remnashop
+          ref: 08521ce2848f52ec94e726cb965edeca0242bc46
+          path: .move-e2e/stock
+          persist-credentials: false
+      - name: Move, deploy and check
+        run: |
+          mv .move-e2e "$RUNNER_TEMP/sources" # out of the image build context
+          bash scripts/remnashop-v1/move/e2e/run.sh
+        env:
+          WORK_DIR: ${{ runner.temp }}/move-e2e
+          FORK_SOURCE: ${{ runner.temp }}/sources/fork
+          STOCK_SOURCE: ${{ runner.temp }}/sources/stock

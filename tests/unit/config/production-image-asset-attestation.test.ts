@@ -164,6 +164,35 @@ describe("production image static asset attestation", () => {
     expect((globalThis as Record<string, unknown>).compromised).toBeUndefined();
   });
 
+  it("attests the same static closure for the compact Turbopack manifest", async () => {
+    const compact = await createOciFixture({ compactManifest: true });
+    const legacy = await createOciFixture();
+    const [current, previous] = await Promise.all([
+      attestProductionImageArchive(compact.expected), attestProductionImageArchive(legacy.expected),
+    ]);
+    const [first] = current.inventory.clientReferences;
+    const [second] = previous.inventory.clientReferences;
+    expect(first?.route).toBe("/cabinet/page");
+    expect(first?.declaredStaticChunks).toEqual(second?.declaredStaticChunks);
+    expect(first?.moduleChunkAssignmentSha256).toBe(second?.moduleChunkAssignmentSha256);
+    expect(first?.manifestSha256).not.toBe(second?.manifestSha256);
+  });
+
+  it("continues to require static files named by the compact manifest", async () => {
+    const fixture = await createOciFixture({
+      compactManifest: true,
+      declaredJavascript: "missing.js",
+    });
+    await expect(attestProductionImageArchive(fixture.expected))
+      .rejects.toThrow("declares missing static chunk /_next/static/chunks/missing.js");
+  });
+
+  it("rejects an unrecognized compact manifest declaration", async () => {
+    const fixture = await createOciFixture({ compactManifest: true, extraCompactDeclaration: true });
+    await expect(attestProductionImageArchive(fixture.expected))
+      .rejects.toThrow("Unsupported Turbopack client-reference manifest");
+  });
+
   it("rejects a layer whose compressed body does not match its OCI descriptor", async () => {
     const fixture = await createOciFixture({ corruptLayerDescriptor: true });
     await expect(attestProductionImageArchive(fixture.expected))
@@ -206,6 +235,8 @@ describe("production image static asset attestation", () => {
 });
 
 async function createOciFixture(options: {
+  compactManifest?: boolean;
+  extraCompactDeclaration?: boolean;
   corruptLayerDescriptor?: boolean;
   declaredJavascript?: string;
   executablePrefix?: string;
@@ -228,6 +259,9 @@ async function createOciFixture(options: {
   const javascriptFilename = options.javascriptFilename ?? "cabinet.js";
   const declaredJavascript = options.declaredJavascript ?? javascriptFilename;
   const clientReference = Buffer.from(
+    options.compactManifest ? compactClientReference(
+      declaredJavascript, options.extraCompactDeclaration ?? false,
+    ) :
     `${options.executablePrefix ?? ""}globalThis.__RSC_MANIFEST = globalThis.__RSC_MANIFEST || {};\n`
       + `globalThis.__RSC_MANIFEST["/cabinet/page"] = ${JSON.stringify(clientReferenceValue(
         declaredJavascript,
@@ -329,6 +363,27 @@ async function createOciFixture(options: {
       platform: "linux/amd64",
     },
   };
+}
+
+function compactClientReference(declared: string, extraDeclaration: boolean) {
+  const value = clientReferenceValue(declared);
+  const fields = JSON.stringify(value);
+  const encoded = Object.entries(value.clientModules).reduce((source, [, module]) => (
+    source.replace(JSON.stringify(module), "e(" + String(module.id) + ",l[0])")
+  ), fields);
+  const prefixes = 'const p0 = "/_next/static/chunks/", p1 = "static/chunks/";';
+  return [
+    "(() => {",
+    prefixes,
+    "const s = [p0+" + JSON.stringify(declared) + ',p1+"cabinet.css"];',
+    "const l = [[s[0]]];",
+    'const e = (id, chunks, async = false) => ({ id, name: "*", chunks, async }), '
+      + 'n = (id, chunks, async) => ({ "*": e(id, chunks, async) });',
+    ...(extraDeclaration ? ["const extra = 1;"] : []),
+    "const m = " + encoded + ";",
+    '(globalThis.__RSC_MANIFEST ??= {})["/cabinet/page"] = m;',
+    "})();",
+  ].join("\n") + "\n";
 }
 
 function clientReferenceValue(declaredJavascript: string) {

@@ -47,6 +47,33 @@ describe("proxy session refresh navigation", () => {
   const previousPublicAppUrl = process.env.NEXT_PUBLIC_APP_URL;
   const previousAliasOrigins = process.env.NEXT_PUBLIC_APP_ALIAS_ORIGINS;
 
+  it("passes the exact staged native gift routes to its own session gate instead of the legacy login redirect", async () => {
+    const headers = { origin: "https://pay.example.com", cookie: "__Host-cleanpay-v1-session=" + "a".repeat(64) };
+    const handler = await proxy(new NextRequest("https://pay.example.com/auth/v1/session/gifts/metadata", {
+      method: "POST", headers,
+    }));
+    expect(handler.headers.get("x-middleware-next")).toBe("1");
+    expect(handler.headers.get("location")).toBeNull();
+
+    const checkout = await proxy(new NextRequest("https://pay.example.com/auth/v1/session/gifts/staging-checkout", { method: "POST", headers }));
+    expect(checkout.headers.get("x-middleware-next")).toBe("1");
+    const nested = await proxy(new NextRequest("https://pay.example.com/auth/v1/session/gifts/staging-checkout/extra", { method: "POST", headers }));
+    expect(nested.headers.get("location")).toContain("/login");
+    const reveal = await proxy(new NextRequest("https://pay.example.com/auth/v1/session/gifts/staging-reveal", { method: "POST", headers }));
+    expect(reveal.headers.get("x-middleware-next")).toBe("1");
+    const extraReveal = await proxy(new NextRequest("https://pay.example.com/auth/v1/session/gifts/staging-reveal/extra", { method: "POST", headers }));
+    expect(extraReveal.headers.get("location")).toContain("/login");
+    const redeem = await proxy(new NextRequest("https://pay.example.com/auth/v1/session/gifts/staging-redeem", { method: "POST", headers }));
+    expect(redeem.headers.get("x-middleware-next")).toBe("1");
+    const extraRedeem = await proxy(new NextRequest("https://pay.example.com/auth/v1/session/gifts/staging-redeem/extra", { method: "POST", headers }));
+    expect(extraRedeem.headers.get("location")).toContain("/login");
+    const sibling = await proxy(new NextRequest("https://pay.example.com/auth/v1/session/gifts/redeem", {
+      method: "POST", headers,
+    }));
+    expect(sibling.headers.get("x-middleware-next")).toBeNull();
+    expect(sibling.headers.get("location")).toContain("/login");
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     process.env.WEB_JWT_SECRET = "test-secret";

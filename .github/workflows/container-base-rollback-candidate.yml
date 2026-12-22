@@ -1,0 +1,120 @@
+name: Container base rollback candidate (disposable; no publish)
+'on':
+  push:
+    branches:
+    - migration/remnashop-v1.1-remnawave-3.4
+    paths:
+    - .github/container-rollback/**
+    - .github/workflows/container-base-rollback-candidate.yml
+permissions:
+  contents: read
+concurrency:
+  group: container-base-rollback-candidate-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  isolated-image-rollback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      POSTGRES_DB: clean_pay
+      POSTGRES_USER: clean_pay_bootstrap
+      POSTGRES_PASSWORD: ci-postgres-password-not-real-and-distinct
+      DATABASE_URL: postgresql://clean_pay_app:ci-application-database-password-not-real@postgres:5432/clean_pay?schema=public
+      MIGRATION_DATABASE_URL: postgresql://clean_pay_migration:ci-migration-database-password-not-real@postgres:5432/clean_pay?schema=public
+      RETENTION_DATABASE_URL: postgresql://clean_pay_retention:ci-retention-database-password-not-real@postgres:5432/clean_pay?schema=public
+      HOLD_OPERATOR_DATABASE_URL: postgresql://clean_pay_hold:ci-hold-database-password-not-real@postgres:5432/clean_pay?schema=public
+      REDIS_URL: redis://redis:6379/0
+      APP_URL: https://pay.clean-pay.dev
+      NEXT_PUBLIC_APP_URL: https://pay.clean-pay.dev
+      REMNASHOP_API_BASE_URL: http://remnashop:5000/api/v1/public
+      REMNASHOP_ADMIN_API_BASE_URL: http://remnashop:5000/api/v1/admin
+      REMNASHOP_API_KEY: ci-remnashop-key-not-real-and-distinct
+      REMNASHOP_AUTH_SERVICE_KEY: ci-remnashop-auth-key-not-real-and-distinct
+      REMNAWAVE_API_BASE_URL: https://panel.clean-pay.dev
+      REMNAWAVE_TOKEN: ci-remnawave-token-not-real-and-distinct
+      REMNAWAVE_SUBSCRIPTION_ORIGINS: https://subscription.clean-pay.dev
+      WEB_JWT_SECRET: ci-web-session-jwt-secret-not-real-and-distinct
+      WEB_REFRESH_SECRET: ci-web-refresh-secret-not-real-and-distinct
+      AUDIT_IP_HASH_SECRET: ci-audit-hash-secret-not-real-and-distinct
+      TRUSTED_PROXY_HOPS: '1'
+      RATE_LIMIT_IDENTITY_SECRET: ci-rate-limit-secret-not-real-and-distinct
+      AUTH_RATE_LIMIT_CAPACITY: '1000'
+      AUTH_CONCURRENCY_LIMIT: '64'
+      READINESS_INTERNAL_SECRET: ci-readiness-secret-not-real-and-distinct
+      TELEGRAM_OIDC_CLIENT_ID: '7654321098'
+      TELEGRAM_OIDC_CLIENT_SECRET: ci-telegram-oidc-secret-not-real-and-distinct
+      TELEGRAM_BOT_TOKEN: 7654321098:ci-telegram-bot-token-not-real
+      COOKIE_SECURE: 'true'
+      COOKIE_SAMESITE: lax
+      PAYMENT_RECONCILIATION_ENABLED: 'false'
+      PAYMENT_REDIRECT_ORIGINS: https://yoomoney.ru,https://pay.platega.io
+      TURNSTILE_ENABLED: 'true'
+      TURNSTILE_SITE_KEY: ci-turnstile-site-key-not-real
+      TURNSTILE_SECRET_KEY: ci-turnstile-secret-not-real-and-distinct
+      NEXT_PUBLIC_BRAND_NAME: Clean Pay
+      NEXT_PUBLIC_BRAND_LOGO_URL: /clean-pay-logo.png
+      CLEAN_PAY_DEPLOY_SOURCE: build
+      CLEAN_PAY_IMAGE: clean-pay:ci
+      CLEAN_PAY_MIGRATION_IMAGE: clean-pay-migration:ci
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      with:
+        node-version-file: .node-version
+    - name: Verify hardened data-service runtime boundaries
+      run: bash scripts/security/verify-data-service-sandbox.sh
+    - name: Build both exact executable container targets
+      run: |
+        install -m 0644 .github/container-candidate/Dockerfile Dockerfile
+        install -m 0644 .github/container-rollback/prisma-status-diagnostic.mjs deploy/prod/prisma-migration-status.mjs
+        install -m 0644 .github/container-candidate/start-application.mjs deploy/prod/start-application.mjs
+        install -m 0644 .github/container-candidate/start-migration.mjs deploy/prod/start-migration.mjs
+        printf '\n!deploy/prod/start-application.mjs\n!deploy/prod/start-migration.mjs\n' >> .dockerignore
+        public_contract_version="$(node scripts/security/compute-public-build-contract.mjs --version)"
+        public_contract_sha256="$(node scripts/security/compute-public-build-contract.mjs)"
+        docker build \
+          --target runner \
+          --build-arg CLEAN_PAY_RELEASE=ci \
+          --build-arg CLEAN_PAY_REVISION="$GITHUB_SHA" \
+          --build-arg CLEAN_PAY_PUBLIC_BUILD_CONTRACT_VERSION="$public_contract_version" \
+          --build-arg CLEAN_PAY_PUBLIC_BUILD_CONTRACT_SHA256="$public_contract_sha256" \
+          --build-arg NEXT_PUBLIC_APP_URL="$NEXT_PUBLIC_APP_URL" \
+          --build-arg TURNSTILE_ENABLED="$TURNSTILE_ENABLED" \
+          --build-arg TURNSTILE_WIDGET_ID="$TURNSTILE_SITE_KEY" \
+          --build-arg NEXT_PUBLIC_BRAND_NAME="$NEXT_PUBLIC_BRAND_NAME" \
+          --build-arg NEXT_PUBLIC_BRAND_LOGO_URL="$NEXT_PUBLIC_BRAND_LOGO_URL" \
+          --tag clean-pay:ci \
+          .
+        docker build \
+          --target migration \
+          --build-arg CLEAN_PAY_RELEASE=ci \
+          --build-arg CLEAN_PAY_REVISION="$GITHUB_SHA" \
+          --build-arg CLEAN_PAY_PUBLIC_BUILD_CONTRACT_VERSION="$public_contract_version" \
+          --build-arg CLEAN_PAY_PUBLIC_BUILD_CONTRACT_SHA256="$public_contract_sha256" \
+          --tag clean-pay-migration:ci \
+          .
+    - name: Rehearse exact disposable image promotion and rollback
+      shell: bash
+      env:
+        IMAGE_ROLLBACK_REHEARSAL_OUTPUT_DIR: ${{ github.workspace }}/.image-rollback-rehearsal
+      run: |
+        install -m 0644 .github/container-rollback/docker-compose.yml deploy/prod/docker-compose.yml
+        install -m 0755 .github/container-rollback/zero-downtime-app.sh deploy/prod/zero-downtime-app.sh
+        bash scripts/security/rehearse-zero-downtime-image-rollback.sh \
+          clean-pay:ci clean-pay-migration:ci \
+          6bfa135c5a3bf6e8f787d603f15c8b636cb15965 \
+          "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+    - name: Preserve sanitized image rollback evidence
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: image-rollback-rehearsal-${{ github.run_id }}-${{ github.run_attempt }}
+        if-no-files-found: error
+        retention-days: 30
+        include-hidden-files: true
+        path: |
+          .image-rollback-rehearsal/report.json
+          .image-rollback-rehearsal/traffic/result.json

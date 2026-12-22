@@ -7,7 +7,9 @@ import {
   assertStaticCspSidecarContract,
   consoleBaselineEvidence,
   registerBaselineReconciliation,
+  projectCandidateOfflineCspObservations,
   staticCspConsoleSidecarEvidence,
+  staticCspInlineFingerprints,
 } from "./console-policy";
 import { projectCharacterizationManifestBytesForComparison } from "./comparison-projection";
 import type {
@@ -263,7 +265,7 @@ export async function capturePublicOverlapCharacterizationPair(options: {
       pagePairs[1][role],
       pagePairs[2][role],
     ];
-    registerPublicOverlapRoleArtifacts({
+    await registerPublicOverlapRoleArtifacts({
       applicationOrigin: environment.roles[role].applicationOrigin,
       ownership: ownership[role],
       pages: rolePages,
@@ -285,7 +287,7 @@ export async function capturePublicOverlapCharacterizationPair(options: {
 
 type CapturedSample = Awaited<ReturnType<typeof captureSample>>;
 
-function registerPublicOverlapRoleArtifacts(options: {
+async function registerPublicOverlapRoleArtifacts(options: {
   applicationOrigin: string;
   ownership: PreparedCaptureOwnership;
   pages: CharacterizationPageQuorum;
@@ -307,20 +309,39 @@ function registerPublicOverlapRoleArtifacts(options: {
   } = options;
   const primary = pages[0];
   if (!primary) throw new Error("Public overlap role has no primary evidence page.");
+  const pathname = new URL(route.requestPath, applicationOrigin).pathname;
+  // The fixture closes all contexts before running registered reconciliation.
+  // Read only the bounded DOM evidence now; compare final console hashes later.
+  const candidateOfflineScripts = pathname === "/offline" && ownership.receipt.role === "candidate"
+    ? await Promise.all(pages.map(({ page }) => page.locator("script:not([src])").evaluateAll((scripts) => (
+      scripts.length === 8 ? scripts.map((node) => {
+        const script = node as HTMLScriptElement;
+        return { id: script.id, nonce: script.nonce ?? "", text: (script.textContent ?? "").slice(0, 131_073) };
+      }) : []
+    ))))
+    : undefined;
   registerBaselineReconciliation(primary.page, async () => {
     const consoleSidecars = await Promise.all(samples.map(async (_sample, processIndex) => {
       const page = pages[processIndex]?.page as Page;
       const normalizedStaticCspViolations = staticCspConsoleSidecarEvidence(page);
+      const scripts = candidateOfflineScripts?.[processIndex];
+      const offlineCompilerEvidence = scripts === undefined
+        ? undefined
+        : [scripts, staticCspInlineFingerprints(page)] as const;
       assertStaticCspSidecarContract(
-        new URL(route.requestPath, applicationOrigin).pathname,
+        pathname,
         normalizedStaticCspViolations,
+        ownership.receipt.role,
+        offlineCompilerEvidence ? [...offlineCompilerEvidence] : undefined,
       );
       return Buffer.from(`${JSON.stringify({
         schemaVersion: 1,
         baselineCommit: BEHAVIORAL_BASELINE_COMMIT,
         project: testInfo.project.name,
         route: { id: route.id, kind: route.kind },
-        normalizedStaticCspViolations,
+        normalizedStaticCspViolations: pathname === "/offline" && ownership.receipt.role === "candidate"
+          ? projectCandidateOfflineCspObservations(normalizedStaticCspViolations)
+          : normalizedStaticCspViolations,
       }, null, 2)}\n`, "utf8");
     }));
     const consoleSidecar = requireExactProcessBytesAgreement(

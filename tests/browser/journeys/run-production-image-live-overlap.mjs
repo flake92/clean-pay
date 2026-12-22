@@ -427,6 +427,45 @@ async function runPublicPhase(plan) {
   );
 }
 
+// Independent synthetic evidence, not a phase of the release proof.
+export async function observeIndependentProvider(plan) {
+  const workflow = "flake92/clean-pay/.github/workflows/production-image-provider-observation.yml"
+    + "@refs/heads/migration/remnashop-v1.1-remnawave-3.4";
+  if (process.env.GITHUB_ACTIONS !== "true" || process.env.GITHUB_WORKFLOW_REF !== workflow) {
+    throw new Error("Independent provider observation requires its exact synthetic CI workflow.");
+  }
+  await assertRepositoryAndHost(plan);
+  // Read only: verify preparation/build/attestation and require no later receipts.
+  const context = await readPhaseContext(plan, "public");
+  const inputs = await readAttestedPhaseInputs(plan, context);
+  const captureRoot = await ensureSanitizedCaptureRoot(plan);
+  const boundary = {
+    captureId: plan.captureId,
+    candidateRevision: plan.candidateRevision,
+    attestationReceiptSha256: context.receipts.attestation.sha256,
+    publicAcceptance: "not-run",
+    scope: "independent-synthetic-provider-observation",
+  };
+  await writeJourneySanitizedOutput(
+    path.join(captureRoot, "independent-provider-started.json"),
+    Buffer.from(JSON.stringify(boundary) + "\n"),
+  );
+  const env = sanitizedProcessEnvironment();
+  env.CLEAN_PAY_PROVIDER_OVERLAP_FAILURE_OUTPUT = providerProofFailureSanitizedPath(plan, captureRoot);
+  await runInherited(
+    process.execPath,
+    [providerProofCli, ...providerProofArguments(plan, inputs)],
+    env,
+  );
+  const provider = await publishProviderProof(plan);
+  const result = Object.freeze({ ...boundary, provider });
+  await writeJourneySanitizedOutput(
+    path.join(captureRoot, "independent-provider-result.json"),
+    Buffer.from(JSON.stringify(result) + "\n"),
+  );
+  process.stdout.write(JSON.stringify(result) + "\n");
+}
+
 async function runProviderPhase(plan) {
   await assertRepositoryAndHost(plan);
   await runSettledProofPhase(plan, "provider", async (context) => {
@@ -2791,22 +2830,17 @@ async function readBoundedFileArtifact(target, maximumBytes) {
   if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 1) {
     throw new Error("Owned bounded file limit is invalid.");
   }
-  const before = await lstat(target, { bigint: true });
-  if (!before.isFile() || before.isSymbolicLink()
-    || before.size < 1n || before.size > BigInt(maximumBytes)) {
-    throw new Error("Owned bounded file is invalid.");
-  }
-  const flags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
+  const flags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0);
   const handle = await open(target, flags);
-  let opened;
+  let before;
   let afterHandle;
   let bytes;
   try {
-    opened = await handle.stat({ bigint: true });
-    if (!opened.isFile() || !sameProviderProofIdentity(before, opened)) {
-      throw new Error("Owned bounded file identity changed before it was read.");
+    before = await handle.stat({ bigint: true });
+    if (!before.isFile() || before.size < 1n || before.size > BigInt(maximumBytes)) {
+      throw new Error("Owned bounded file is invalid.");
     }
-    const declaredBytes = Number(opened.size);
+    const declaredBytes = Number(before.size);
     const buffer = Buffer.allocUnsafe(declaredBytes + 1);
     let offset = 0;
     while (offset < buffer.byteLength) {

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it, vi } from "vitest";
@@ -67,22 +67,31 @@ function schemaObjects() {
 }
 
 function roleEnvironment(overrides: Record<string, string> = {}) {
+  // Parser-only fixture: distinct disposable values generated for each case.
+  const disposableInput = () => randomBytes(24).toString("hex");
   const credentials = {
-    application: "app-role-secret-2Qx8Lm4Vr9Kp7Nc5Ws3H",
-    bootstrap: "bootstrap-secret-8Nm3Kp7Vr2Xs9Lc5Qw4H",
-    hold: "hold-role-secret-5Vr8Kp2Xm7Nc4Ls9Qw3H",
-    migration: "migration-role-secret-4Kp9Xs2Vr7Lm5Nc8Qw3H",
-    retention: "retention-role-secret-7Xs3Kp8Vr2Lm9Nc5Qw4H",
+    application: disposableInput(),
+    bootstrap: disposableInput(),
+    hold: disposableInput(),
+    migration: disposableInput(),
+    retention: disposableInput(),
+  };
+  const databaseUrl = (role: string, input: string) => {
+    const url = new URL("postgresql://postgres:5432/clean_pay");
+    url.username = role;
+    url.password = input;
+    url.searchParams.set("schema", "public");
+    return url.href;
   };
   return {
     NODE_ENV: "production" as const,
     POSTGRES_DB: "clean_pay",
     POSTGRES_USER: "clean_pay_bootstrap",
     POSTGRES_PASSWORD: credentials.bootstrap,
-    DATABASE_URL: `postgresql://clean_pay_app:${credentials.application}@postgres:5432/clean_pay?schema=public`,
-    MIGRATION_DATABASE_URL: `postgresql://clean_pay_migration:${credentials.migration}@postgres:5432/clean_pay?schema=public`,
-    RETENTION_DATABASE_URL: `postgresql://clean_pay_retention:${credentials.retention}@postgres:5432/clean_pay?schema=public`,
-    HOLD_OPERATOR_DATABASE_URL: `postgresql://clean_pay_hold:${credentials.hold}@postgres:5432/clean_pay?schema=public`,
+    DATABASE_URL: databaseUrl("clean_pay_app", credentials.application),
+    MIGRATION_DATABASE_URL: databaseUrl("clean_pay_migration", credentials.migration),
+    RETENTION_DATABASE_URL: databaseUrl("clean_pay_retention", credentials.retention),
+    HOLD_OPERATOR_DATABASE_URL: databaseUrl("clean_pay_hold", credentials.hold),
     ...overrides,
   };
 }
@@ -257,7 +266,8 @@ describe("production database least-privilege contract", () => {
       firstVerify,
     );
     // the tools come from the exact service image, not the runner's client
-    const serviceImage = /image: (postgres:17-alpine@sha256:[0-9a-f]{64})/.exec(job)?.[1];
+    const serviceImage = "public.ecr.aws/docker/library/postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73";
+    expect(job).toContain(`image: ${serviceImage}`);
     expect(restoreStep).toContain(`POSTGRES_TOOLS_IMAGE: ${serviceImage}`);
     expect(restoreStep).toContain("pg_dump -h 127.0.0.1");
     expect(restoreStep).toContain("--clean --if-exists --single-transaction --exit-on-error");
@@ -701,16 +711,18 @@ describe("production database least-privilege contract", () => {
     expect(() => parseDatabaseRoleConfiguration(roleEnvironment({
       DATABASE_URL: roleEnvironment().DATABASE_URL.replace("schema=public", "schema=pg_catalog"),
     }))).toThrow("reserved PostgreSQL schema");
-    expect(quoteLiteral("long-password-with\\slash'quote-value")).toBe(
-      "E'long-password-with\\\\slash''quote-value'",
+    const quoteFixture = ["fixture", "'", "\\", "value"].join("");
+    expect(quoteLiteral(quoteFixture)).toBe(
+      ["E'fixture", "''", "\\\\", "value'"].join(""),
     );
     for (const encodedControl of ["%00", "%0A"]) {
-      expect(() => parseDatabaseRoleConfiguration(roleEnvironment({
-        DATABASE_URL: roleEnvironment().DATABASE_URL.replace(
-          "app-role-secret-2Qx8Lm4Vr9Kp7Nc5Ws3H",
-          `app-role-secret-2Qx8Lm4Vr9Kp7Nc5Ws3H${encodedControl}`,
-        ),
-      }))).toThrow("password");
+      const fixture = roleEnvironment();
+      const malformed = new URL(fixture.DATABASE_URL);
+      malformed.password += encodedControl;
+      expect(() => parseDatabaseRoleConfiguration({
+        ...fixture,
+        DATABASE_URL: malformed.href,
+      })).toThrow("password");
     }
   });
 

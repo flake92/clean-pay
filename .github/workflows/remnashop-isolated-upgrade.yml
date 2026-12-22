@@ -1,0 +1,62 @@
+name: RemnaShop isolated upgrade and restore
+on:
+  push:
+    branches:
+      - migration/remnashop-v1.1-remnawave-3.4
+    paths:
+      - ".github/workflows/remnashop-isolated-upgrade.yml"
+      - "scripts/remnashop-v1/ci-upgrade/**"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: remnashop-isolated-upgrade-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  upgrade:
+    if: github.repository == 'flake92/clean-pay' && github.ref == 'refs/heads/migration/remnashop-v1.1-remnawave-3.4'
+    name: 1.1.1 to 1.2.1, then restore baseline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      FROM_SHA: fd26e04dad7fc3326e1c1527e8a07001a7a4e4bd
+      TO_SHA: 08521ce2848f52ec94e726cb965edeca0242bc46
+      FROM_REVISION: "1058"
+      TO_REVISION: "1069"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: remnashop/remnashop
+          ref: ${{ env.FROM_SHA }}
+          path: upgrade-from
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: remnashop/remnashop
+          ref: ${{ env.TO_SHA }}
+          path: upgrade-to
+          persist-credentials: false
+      - name: Install pinned test environments
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/upgrade-evidence"
+          test "$(git -C upgrade-from rev-parse HEAD)" = "$FROM_SHA"
+          test "$(git -C upgrade-to rev-parse HEAD)" = "$TO_SHA"
+          python3 -m venv "$RUNNER_TEMP/upgrade-uv"
+          "$RUNNER_TEMP/upgrade-uv/bin/pip" install --disable-pip-version-check uv==0.9.18
+          for checkout in upgrade-from upgrade-to; do
+            (cd "$checkout/backend"; "$RUNNER_TEMP/upgrade-uv/bin/uv" sync --locked --group dev --no-install-project --python 3.12)
+          done
+      - name: Forward, no-op, restore in disposable PostgreSQL
+        run: bash scripts/remnashop-v1/ci-upgrade/run.sh
+      - name: Upload safe evidence (no database dump)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: isolated-upgrade-proof
+          path: ${{ runner.temp }}/upgrade-evidence
+          if-no-files-found: warn
+          retention-days: 10

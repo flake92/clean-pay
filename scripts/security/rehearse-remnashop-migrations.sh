@@ -4,7 +4,11 @@ set -Eeuo pipefail
 # Disposable, synthetic-data-only rehearsal of the audited Remnashop migration
 # boundary. The caller must check out the exact reviewed source revision first.
 readonly EXPECTED_REMNASHOP_REVISION="7d27eeefffefb65af702e1c6ef7ed5fc985873c2"
-readonly POSTGRES_IMAGE="postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73"
+POSTGRES_IMAGE="postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73"
+if [[ ${CLEAN_PAY_CI_REGISTRY_MIRRORS:-} == 1 ]]; then
+  POSTGRES_IMAGE="public.ecr.aws/docker/library/postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73"
+fi
+readonly POSTGRES_IMAGE
 readonly REMNASHOP_SOURCE="${REMNASHOP_SOURCE:?REMNASHOP_SOURCE must point to the reviewed checkout}"
 readonly REHEARSAL_OUTPUT_DIR="${REHEARSAL_OUTPUT_DIR:?REHEARSAL_OUTPUT_DIR must be explicit}"
 readonly RUN_SUFFIX="${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-$$-${RANDOM}"

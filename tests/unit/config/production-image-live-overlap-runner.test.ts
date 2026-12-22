@@ -569,14 +569,18 @@ describe("ephemeral production-image live overlap runner", () => {
     expect(validate).toContain("npm run test:coverage");
     expect(validate).toContain("npm run test:coverage:frontend");
     expect(validate).toContain("npm run build");
-    expect(productionImage).toContain("github.event_name == 'schedule'");
-    expect(productionImage).toContain(
-      "github.event_name == 'workflow_dispatch' && inputs.browser_mode != 'navigation-contract'",
+    expect(workflowTriggers).toMatch(/legacy_visual_ab:[^]*?default: false\n\s+type: boolean/u);
+    const gate = productionImage.slice(
+      productionImage.indexOf("    if: >-"),
+      productionImage.indexOf("    runs-on:"),
+    ).replace(/\s+/gu, " ").trim();
+    expect(gate).toBe(
+      "if: >- github.event_name == 'workflow_dispatch' && " +
+      "(inputs.browser_mode == 'repair-contract' || " +
+      "(inputs.legacy_visual_ab == true && " +
+      `contains(fromJSON('["full","chatwoot-diagnostic"]'), inputs.browser_mode)))`,
     );
-    expect(productionImage).toContain(
-      "github.event_name == 'push' && contains(github.event.head_commit.message, '[chatwoot-diagnostic]')",
-    );
-    expect(productionImage).not.toContain("github.event_name == 'pull_request'");
+    expect(workflow).not.toContain("[chatwoot-diagnostic]");
     expect(productionImage).not.toContain("continue-on-error:");
   });
 
@@ -948,8 +952,13 @@ describe("ephemeral production-image live overlap runner", () => {
       CLEAN_PAY_LIVE_OVERLAP_PROVIDER_MODE: "skip",
     })).toThrow(/execution mode is invalid/u);
 
-    const modeGate = runner.indexOf("resolveLiveOverlapProviderExecutionMode()");
-    const providerLaunch = runner.indexOf("[providerProofCli, ...providerProofArguments(plan, inputs)]");
+    const strictStart = runner.indexOf("async function runProviderPhase(plan) {");
+    const strictEnd = runner.indexOf("\n/**", strictStart);
+    expect(strictStart).toBeGreaterThan(-1);
+    expect(strictEnd).toBeGreaterThan(strictStart);
+    const strictProviderPhase = runner.slice(strictStart, strictEnd);
+    const modeGate = strictProviderPhase.indexOf("resolveLiveOverlapProviderExecutionMode()");
+    const providerLaunch = strictProviderPhase.indexOf("[providerProofCli, ...providerProofArguments(plan, inputs)]");
     expect(modeGate).toBeGreaterThan(-1);
     expect(providerLaunch).toBeGreaterThan(modeGate);
     expect(runner).toContain(
@@ -958,12 +967,11 @@ describe("ephemeral production-image live overlap runner", () => {
     expect(workflow).toContain("browser_mode:");
     expect(workflow).toContain("- chatwoot-diagnostic");
     expect(workflow).toContain(
-      "contains(github.event.head_commit.message, '[chatwoot-diagnostic]')",
+      "CLEAN_PAY_LIVE_OVERLAP_PROVIDER_MODE: \${{ (inputs.browser_mode == 'chatwoot-diagnostic') " +
+      "&& 'defer-chatwoot-diagnostic' || 'prove' }}",
     );
-    expect(workflow.match(/contains\(github\.event\.head_commit\.message, '\[chatwoot-diagnostic\]'\)/gu))
-      .toHaveLength(11);
     expect(workflow).toContain(
-      "CLEAN_PAY_LIVE_OVERLAP_PROVIDER_MODE: ${{ ((github.event_name == 'workflow_dispatch'",
+      "CLEAN_PAY_LIVE_OVERLAP_PROVIDER_MODE: \${{ steps.provider_phase.outputs.execution_mode }}",
     );
     expect(workflow).not.toContain("continue-on-error:");
   });
@@ -1010,15 +1018,20 @@ describe("ephemeral production-image live overlap runner", () => {
       result: { ...deferredResult, artifact: "provider-overlap.json" },
     }, expected)).toThrow(/exact contract/u);
 
-    const modeGate = runner.indexOf("resolveLiveOverlapProviderExecutionMode()");
-    const deferredCompletion = runner.indexOf(
+    const strictStart = runner.indexOf("async function runProviderPhase(plan) {");
+    const strictEnd = runner.indexOf("\n/**", strictStart);
+    expect(strictStart).toBeGreaterThan(-1);
+    expect(strictEnd).toBeGreaterThan(strictStart);
+    const strictProviderPhase = runner.slice(strictStart, strictEnd);
+    const modeGate = strictProviderPhase.indexOf("resolveLiveOverlapProviderExecutionMode()");
+    const deferredCompletion = strictProviderPhase.indexOf(
       'await completePhase(plan, "provider", context, createProviderDiagnosticDeferral())',
     );
-    const attestedInputInspection = runner.indexOf(
+    const attestedInputInspection = strictProviderPhase.indexOf(
       "const inputs = await readAttestedPhaseInputs(plan, context);",
       deferredCompletion,
     );
-    const providerLaunch = runner.indexOf(
+    const providerLaunch = strictProviderPhase.indexOf(
       "[providerProofCli, ...providerProofArguments(plan, inputs)]",
     );
     expect(deferredCompletion).toBeGreaterThan(modeGate);

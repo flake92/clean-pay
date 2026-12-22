@@ -6,11 +6,17 @@ import { expect, test } from "vitest";
 const sourceRoot = path.join(process.cwd(), "src");
 const foundationPath = "frontend/components/sakai/form-foundation.tsx";
 const expectedFormOwners = [
+  "app/_components/v1/v1-account.tsx",
+  "app/_components/v1/v1-cabinet.tsx",
+  "app/_components/v1/v1-login.tsx",
+  "app/auth/v1/email/native-email-preview.tsx",
+  "app/cabinet/native-name-preview.tsx",
   "frontend/components/auth-forms.tsx",
   "frontend/components/cabinet-panel.tsx",
   "frontend/components/link-account-panel.tsx",
   "frontend/components/profile-panel.tsx",
   "frontend/components/register-email-confirm-form.tsx",
+  "frontend/components/staging-gift-panel.tsx",
   "frontend/components/verify-email-panel.tsx",
 ];
 const directPrimeFormControl = /from\s+["']primereact\/(?:button|calendar|checkbox|dropdown|inputmask|inputnumber|inputswitch|inputtext|message|multiselect|password|radiobutton|selectbutton|textarea)["']/;

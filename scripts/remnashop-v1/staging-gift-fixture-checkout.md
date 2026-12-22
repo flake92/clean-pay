@@ -1,0 +1,7 @@
+# Fixture-only gift checkout
+
+POST /auth/v1/session/gifts/staging-checkout evaluates an explicitly provisioned quote and creates a simulated pending invoice. This does not call any real provider, deliver a code, or extend a subscription. It is not a production feature. The edge exception is for this exact path; the handler still verifies trusted request origin, successful native OTP identity and the current session.
+
+Keep the feature off unless running a dedicated local rehearsal. To enable in non-production after staging native OTP is already configured, set CLEAN_PAY_V1_GIFT_FIXTURE_CHECKOUT=true and CLEAN_PAY_V1_GIFT_FIXTURE_DB_URL to a password-protected PostgreSQL connection on 127.0.0.1 with the exact database cleanpay_gift_checkout_staging and login cleanpay_gift_checkout_dispatch. No URL overrides or fallback to the application's database.
+
+Install staging-gift-checkout-journal.sql and staging-gift-fixture-offers.sql through a separate provisioner in that database only, and seed a synthetic quote tied to the exact native origin, owner, operation ID and quote hash. Grant the fixture login schema USAGE, database CONNECT, and EXECUTE on the four specific functions (read_fixture_quote, reserve_invoice, bind_invoice, hold_invoice), not table access. Send only operationId and quoteHash to the route. Disable the flag and stop the isolated simulator after use; no production migration is included.

@@ -11,6 +11,7 @@ Only contracts that must be reached by infrastructure outside the React applicat
 | `GET /api/health/readiness` | Public cached readiness result |
 | `GET /api/notifications/media/[id]` | Photo or video of a notification feed item of the signed-in user |
 | `POST /api/notifications/unsubscribe` | One-click e-mail unsubscribe (RFC 8058); the signed token is the authorization |
+| `POST /api/unsubscribe` | Non-production opt-in RFC 8058 endpoint for native RemnaShop marketing opt-out; RemnaShop verifies the signed token. Separate from legacy notification choices. |
 | `GET /api/internal/health/readiness` | Secret-protected detailed readiness probe |
 | `GET /api/internal/metrics` | Secret-protected Prometheus operational metrics |
 | `POST /api/internal/payments/reconcile` | Secret-protected reconciliation worker entrypoint |

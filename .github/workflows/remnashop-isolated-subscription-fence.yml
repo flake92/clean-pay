@@ -1,0 +1,40 @@
+name: RemnaShop isolated subscription writer fence
+on:
+  push:
+    branches:
+      - migration/remnashop-v1.1-remnawave-3.4
+    paths:
+      - ".github/workflows/remnashop-isolated-subscription-fence.yml"
+      - "scripts/remnashop-v1/native-subscription-fence-rehearsal.*"
+      - "scripts/remnashop-v1/ci-subscription-fence/**"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fence:
+    if: github.repository == 'flake92/clean-pay' && github.ref == 'refs/heads/migration/remnashop-v1.1-remnawave-3.4'
+    name: One subscription writer across restart
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version-file: .node-version
+      - name: Install pinned test dependencies and bundle probe
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          ./node_modules/.bin/rolldown scripts/remnashop-v1/ci-subscription-fence/probe.mts --platform node --format esm --external pg --file .ci-subscription-fence.mjs
+      - name: Race renewal and plan change on disposable PostgreSQL
+        run: bash scripts/remnashop-v1/ci-subscription-fence/run.sh
+      - name: Upload safe evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: isolated-subscription-fence
+          path: ${{ runner.temp }}/fence-evidence
+          if-no-files-found: warn
+          retention-days: 10

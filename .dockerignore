@@ -46,6 +46,8 @@
 !deploy/prod/retention-heartbeat.mjs
 !deploy/prod/retention-loop.mjs
 !deploy/prod/start.sh
+!deploy/prod/start-application.mjs
+!deploy/prod/start-migration.mjs
 !deploy/prod/validate-env.mjs
 !deploy/prod/worker-shutdown.mjs
 

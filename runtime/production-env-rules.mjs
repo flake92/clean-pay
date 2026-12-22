@@ -95,7 +95,10 @@ export const PRODUCTION_ENVIRONMENT_FILE_NAMES = Object.freeze([
   "CLEAN_PAY_READINESS_MAILPIT_URL",
   "CLEAN_PAY_READINESS_REMNAWAVE_URL",
   "CLEAN_PAY_RELEASE",
+  "CLEAN_PAY_REMNASHOP_API",
   "CLEAN_PAY_REVISION",
+  "CLEAN_PAY_V1_API_ORIGIN",
+  "CLEAN_PAY_V1_PROXY_SECRET",
   "CLEAN_PAY_UPGRADE_SOURCE_VERSION",
   "COMPOSE_PROJECT_NAME",
   "COOKIE_SAMESITE",
@@ -708,6 +711,18 @@ export function validateProductionEnvironment(environment) {
     required("REMNASHOP_AUTH_SERVICE_KEY"),
     24,
   );
+  // "v1" is the whole switch to stock RemnaShop 1.2+. The fork settings above
+  // stay required: they are what a rollback starts from.
+  const remnashopApiMode = optional("CLEAN_PAY_REMNASHOP_API");
+  if (remnashopApiMode && remnashopApiMode !== "v1") {
+    fail('CLEAN_PAY_REMNASHOP_API must be "v1" or empty');
+  }
+  const v1ProxySecret = remnashopApiMode
+    ? strongSecret("CLEAN_PAY_V1_PROXY_SECRET", required("CLEAN_PAY_V1_PROXY_SECRET"), 24)
+    : undefined;
+  if (remnashopApiMode) {
+    publicHttpsOrigin("CLEAN_PAY_V1_API_ORIGIN", required("CLEAN_PAY_V1_API_ORIGIN"));
+  }
   const remnawaveToken = strongSecret(
     "REMNAWAVE_TOKEN",
     required("REMNAWAVE_TOKEN"),
@@ -1190,6 +1205,10 @@ export function validateProductionEnvironment(environment) {
 
   if (chatwootHmacToken) {
     secretEntries.push(["CHATWOOT_HMAC_TOKEN", chatwootHmacToken]);
+  }
+
+  if (v1ProxySecret) {
+    secretEntries.push(["CLEAN_PAY_V1_PROXY_SECRET", v1ProxySecret]);
   }
 
   distinctSecrets(secretEntries);

@@ -1,10 +1,11 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 
 import { describe, expect, it, vi } from "vitest";
 
 import {
   createPrismaMigrationStatusEnvironment,
   proveNoPendingPrismaMigrations,
+  withIsolatedPrismaHome,
 } from "../../../deploy/prod/prisma-migration-status.mjs";
 
 const environment = Object.freeze({
@@ -104,4 +105,31 @@ describe("Prisma migration status boundary", () => {
     expect(source).not.toMatch(/\bshell\s*:/u);
     expect(source).not.toContain("configuration.bootstrap.raw]");
   });
+});
+
+
+describe("Prisma private status HOME", () => {
+  for (const shouldFail of [false, true]) {
+    it(`cleans the child-only temporary directory after ${shouldFail ? "error" : "success"}`, async () => {
+      const inherited = process.env.HOME;
+      const childBase = createPrismaMigrationStatusEnvironment(environment);
+      const error = new Error("expected fixture failure");
+      let temp: string | undefined;
+      const outcome = withIsolatedPrismaHome(childBase, async (child: typeof childBase & { HOME: string }) => {
+        temp = child.HOME;
+        expect(temp).not.toBe(inherited);
+        expect(readdirSync(temp)).toEqual([]);
+        expect(Object.keys(child).sort()).toEqual(
+          ["DATABASE_URL", "HOME", "NEXT_TELEMETRY_DISABLED", "NODE_ENV"],
+        );
+        if (shouldFail) throw error;
+        return "verified";
+      });
+      if (shouldFail) await expect(outcome).rejects.toBe(error);
+      else await expect(outcome).resolves.toBe("verified");
+      expect(temp).toBeTruthy();
+      expect(existsSync(temp!)).toBe(false);
+      expect(process.env.HOME).toBe(inherited);
+    });
+  }
 });

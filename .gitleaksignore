@@ -12,3 +12,12 @@ cea7b7e22d0bc6424e42b94625d1570ff462fb63:deploy/prod/production-env-rules.mjs:ge
 cea7b7e22d0bc6424e42b94625d1570ff462fb63:scripts/security/rehearse-remnashop-migrations.sh:generic-api-key:53
 e88f330628884ecb61f5153c05ede8674710210e:deploy/prod/production-env-rules.mjs:generic-api-key:1198
 e88f330628884ecb61f5153c05ede8674710210e:scripts/security/rehearse-remnashop-migrations.sh:generic-api-key:53
+# Made-up operation numbers (UUIDs) in the RemnaShop 1.2 rehearsal tests.
+39827b91aec744e671900d978de560aee62c844e:scripts/remnashop-v1/native-renewal-dispatch-rehearsal.test.mjs:generic-api-key:11
+39827b91aec744e671900d978de560aee62c844e:scripts/remnashop-v1/native-renewal-dispatch-rehearsal.test.mjs:generic-api-key:9
+53c3ef86afe23aae28acaa853b85f8ff57f5d911:scripts/remnashop-v1/inspect-gift-lifecycle.test.mjs:generic-api-key:6
+53c3ef86afe23aae28acaa853b85f8ff57f5d911:scripts/remnashop-v1/plan-issued-reward-history.test.mjs:generic-api-key:5
+53c3ef86afe23aae28acaa853b85f8ff57f5d911:scripts/remnashop-v1/project-historical-economics.test.mjs:generic-api-key:5
+53c3ef86afe23aae28acaa853b85f8ff57f5d911:scripts/remnashop-v1/rehearse-gift-archive.test.mjs:generic-api-key:6
+53c3ef86afe23aae28acaa853b85f8ff57f5d911:scripts/remnashop-v1/rehearse-historical-transaction-insert.test.mjs:generic-api-key:7
+53c3ef86afe23aae28acaa853b85f8ff57f5d911:scripts/remnashop-v1/verify-provider-target.test.mjs:generic-api-key:45

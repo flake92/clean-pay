@@ -70,6 +70,25 @@ describe("health checks", () => {
     });
   });
 
+  it.each([
+    [200, '{"status":"ready"}', "CleanPay auth, payments and migration are unverified"],
+    [503, '{"status":"not ready"}', "/readyz returned 503"],
+    [200, '{"status":"ok"}', "unexpected status"],
+  ] as const)("checks v1 readiness without sending fork credentials (%s, %s)", async (status, body, message) => {
+    vi.stubEnv("CLEAN_PAY_READINESS_REMNASHOP_V1", "true");
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(body, { status }));
+    const gateway = createProductionReadinessGateway();
+    await expect(measuredCheck("Remnashop", gateway.checkRemnashop)).resolves.toMatchObject({
+      status: "down", message: expect.stringContaining(message),
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, options] = fetch.mock.calls[0]!;
+    expect(String(url)).toBe("http://remnashop:5000/readyz");
+    expect(options?.method).toBe("GET");
+    expect(options?.headers).toBeUndefined();
+    expect(options?.redirect).toBe("error");
+  });
+
   it("checks Remnashop availability", async () => {
     const fetch = vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(new Response("{}", { status: 200 }))

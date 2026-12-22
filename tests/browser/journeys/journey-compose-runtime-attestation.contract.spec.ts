@@ -1,5 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
+import { spawn } from "node:child_process";
+import { runJourneyDockerCommand } from "./journey-owned-stack-orchestrator.mjs";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -8,6 +10,7 @@ import {
   JOURNEY_COMPOSE_VOLUME_NAMES,
   assertJourneyComposeRuntimeInspection,
   assertJourneyOneShotLifecycle,
+  assertJourneyLiveFixtureBytes,
   attestJourneyComposeRuntime,
   collectJourneyOneShotLifecycleFailureEvidence,
   normalizeJourneyHostPath,
@@ -61,6 +64,49 @@ type ImageFixture = Record<string, unknown> & {
 };
 type VolumeFixture = Record<string, unknown> & { Labels: Record<string, string> };
 
+test("attests the shell-free observer mount using the exact Node digest command", async () => {
+  const source = path.join(__dirname, "db-observer.mjs");
+  const expectedSha256 = createHash("sha256").update(readFileSync(source)).digest("hex");
+  const input = {
+    container: { Id: "a".repeat(64) },
+    destination: "/app/browser-db-observer.mjs",
+    expectedSha256,
+    service: "browser-db-observer",
+  };
+  const runDocker = async (args: string[], maximum: number) => {
+    expect(args.slice(0, 5)).toEqual(["container", "exec", input.container.Id, "node", "-e"]);
+    expect(args.slice(6)).toEqual(["--", input.destination]);
+    expect(maximum).toBe(4096);
+    const spawnProcess = new Proxy(spawn, {
+      apply(target, receiver, invocation) {
+        expect(invocation.slice(0, 2)).toEqual(["docker", args]);
+        return Reflect.apply(target, receiver, [
+          process.execPath, ["-e", args[5], "--", source], invocation[2],
+        ]);
+      },
+    });
+    const observed = await runJourneyDockerCommand(args, maximum, {}, { spawnProcess });
+    expect(observed).toBe(expectedSha256);
+    return observed;
+  };
+  await expect(assertJourneyLiveFixtureBytes({ ...input, runDocker }))
+    .resolves.toBe("running-live-node-sha256");
+  await expect(assertJourneyLiveFixtureBytes({ ...input, expectedSha256: "0".repeat(64), runDocker }))
+    .rejects.toThrow("fixture bytes differ");
+  await expect(assertJourneyLiveFixtureBytes({
+    ...input, runDocker: async () => expectedSha256 + " unexpected output",
+  })).rejects.toThrow("fixture bytes differ");
+  await expect(assertJourneyLiveFixtureBytes({ ...input, destination: "/unrelated.mjs", runDocker }))
+    .rejects.toThrow("not the attested path");
+  await expect(assertJourneyLiveFixtureBytes({
+    ...input, service: "browser-proxy", destination: "/etc/caddy/Caddyfile",
+    runDocker: async (args: string[]) => {
+      expect(args).toEqual(["container", "exec", input.container.Id, "sha256sum", "/etc/caddy/Caddyfile"]);
+      return expectedSha256 + "  /etc/caddy/Caddyfile\n";
+    },
+  })).resolves.toBe("running-live-sha256sum");
+});
+
 test("is import-safe and attests the exact full journey Compose runtime", () => {
   expect(typeof attestJourneyComposeRuntime).toBe("function");
   const fixture = runtimeFixture();
@@ -87,9 +133,15 @@ test("isolates journey health cadence while preserving and attesting the product
   const overlayHealth = overlay.split("    healthcheck:\n")[1].split(/\n    [a-z_]+:/)[0];
   expect(overlayHealth.trim().split("\n").map((line) => line.trim()))
     .toEqual(["interval: 1h", "start_interval: 1s"]);
-  const testLine = production.split("\n").find((line) => line.trim().startsWith("test: "))!;
-  const command = JSON.parse(testLine.trim().slice("test: ".length)) as string[];
-  expect(command[1]).toContain("/api/internal/health/readiness");
+  const readinessCommand = (app: string) => {
+    const testLine = app.split("\n").find((line) => line.trim().startsWith("test: "))!;
+    return JSON.parse(testLine.trim().slice("test: ".length)) as string[];
+  };
+  const command = readinessCommand(production);
+  expect(readinessCommand(deployedProduction)).toEqual(command);
+  expect(command.slice(0, 3)).toEqual(["CMD", "node", "-e"]);
+  expect(command).toHaveLength(4);
+  expect(command[3]).toContain("/api/internal/health/readiness");
   const fixture = runtimeFixture();
   fixture.compose.services.app.healthcheck = {
     test: command, interval: "1h", start_interval: "1s", start_period: "30s", timeout: "12s", retries: 20,

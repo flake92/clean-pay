@@ -1,9 +1,11 @@
 import {
   chmodSync,
+  closeSync,
+  fstatSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
@@ -31,6 +33,15 @@ const runbook = readFileSync(
   "deploy/prod/zero-downtime-production-runbook.md",
   "utf8",
 );
+
+function fileState(target: string) {
+  const descriptor = openSync(target, "r");
+  try {
+    return { contents: readFileSync(descriptor, "utf8"), inode: fstatSync(descriptor).ino };
+  } finally {
+    closeSync(descriptor);
+  }
+}
 
 function shellFunction(name: string) {
   return shellFunctionFrom(script, name);
@@ -597,7 +608,10 @@ materialize_rollback_compatibility_environment \
     ]) {
       expect(migrationGuard).toContain(flag);
     }
-    expect(migrationGuard).toContain("node deploy/prod/validate-env.mjs");
+    const directExecEnv = migrationGuard.replace(/\\\r?\n[ \t]*/gu, " ").replace(/[ \t]+/gu, " ");
+    expect(directExecEnv).toContain(
+      '--entrypoint node "$TARGET_MIGRATION_IMAGE" deploy/prod/validate-env.mjs',
+    );
   });
 
   it("runs the migration status proof through the bootstrap verifier without a shell", () => {
@@ -753,7 +767,7 @@ materialize_rollback_compatibility_environment \
       writeFileSync(authoritative, primaryContents);
       writeFileSync(primary, primaryContents);
       writeFileSync(candidate, candidateContents);
-      const inode = statSync(authoritative).ino;
+      const { inode } = fileState(authoritative);
 
       const replace = spawnSync(
         process.execPath,
@@ -768,8 +782,7 @@ materialize_rollback_compatibility_environment \
         { cwd: process.cwd(), encoding: "utf8" },
       );
       expect(replace.status, replace.stderr).toBe(0);
-      expect(readFileSync(authoritative, "utf8")).toBe(candidateContents);
-      expect(statSync(authoritative).ino).toBe(inode);
+      expect(fileState(authoritative)).toEqual({ contents: candidateContents, inode });
 
       const staleWrite = spawnSync(
         process.execPath,
@@ -785,7 +798,7 @@ materialize_rollback_compatibility_environment \
       );
       expect(staleWrite.status).not.toBe(0);
       expect(staleWrite.stderr).toContain("checksum does not match");
-      expect(readFileSync(authoritative, "utf8")).toBe(candidateContents);
+      expect(fileState(authoritative)).toEqual({ contents: candidateContents, inode });
 
       const restore = spawnSync(
         process.execPath,
@@ -800,8 +813,7 @@ materialize_rollback_compatibility_environment \
         { cwd: process.cwd(), encoding: "utf8" },
       );
       expect(restore.status, restore.stderr).toBe(0);
-      expect(readFileSync(authoritative, "utf8")).toBe(primaryContents);
-      expect(statSync(authoritative).ino).toBe(inode);
+      expect(fileState(authoritative)).toEqual({ contents: primaryContents, inode });
 
       const idempotentRestore = spawnSync(
         process.execPath,
@@ -817,11 +829,10 @@ materialize_rollback_compatibility_environment \
       );
       expect(idempotentRestore.status, idempotentRestore.stderr).toBe(0);
       expect(idempotentRestore.stdout).toContain("no write was needed");
-      expect(readFileSync(authoritative, "utf8")).toBe(primaryContents);
-      expect(statSync(authoritative).ino).toBe(inode);
+      expect(fileState(authoritative)).toEqual({ contents: primaryContents, inode });
 
       writeFileSync(authoritative, unknownContents);
-      expect(statSync(authoritative).ino).toBe(inode);
+      expect(fileState(authoritative).inode).toBe(inode);
       const unknownRestore = spawnSync(
         process.execPath,
         [
@@ -836,8 +847,7 @@ materialize_rollback_compatibility_environment \
       );
       expect(unknownRestore.status).not.toBe(0);
       expect(unknownRestore.stderr).toContain("checksum does not match");
-      expect(readFileSync(authoritative, "utf8")).toBe(unknownContents);
-      expect(statSync(authoritative).ino).toBe(inode);
+      expect(fileState(authoritative)).toEqual({ contents: unknownContents, inode });
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
@@ -869,7 +879,7 @@ materialize_rollback_compatibility_environment \
       try {
         writeFileSync(authoritative, primaryContents);
         writeFileSync(candidate, candidateContents);
-        const inode = statSync(authoritative).ino;
+        const { inode } = fileState(authoritative);
         const rejected = spawnSync(
           posixShell!,
           [
@@ -891,8 +901,7 @@ materialize_rollback_compatibility_environment \
         expect(rejected.stderr).toContain(
           "CLEAN_PAY_PRODUCTION_OPERATION_LOCK_TOKEN is required",
         );
-        expect(readFileSync(authoritative, "utf8")).toBe(primaryContents);
-        expect(statSync(authoritative).ino).toBe(inode);
+        expect(fileState(authoritative)).toEqual({ contents: primaryContents, inode });
       } finally {
         rmSync(directory, { recursive: true, force: true });
       }

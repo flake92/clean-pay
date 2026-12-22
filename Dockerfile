@@ -47,30 +47,15 @@ RUN NEXT_PUBLIC_APP_URL="${NEXT_PUBLIC_APP_URL}" \
     TURNSTILE_SITE_KEY="${TURNSTILE_WIDGET_ID}" \
     npm run build
 
-FROM node:24.22.0-bookworm-slim@sha256:a5f4366e834695d5f363b920c104953a535d3a9864d1bdf74566a0ebe01daee5 AS runtime-base
+FROM gcr.io/distroless/nodejs24-debian13@sha256:5fdb66b60fd1637afb585b529db7d4a3c58df77d6deecae93e6fb918844497fe AS runtime-base
 
 WORKDIR /app
-
+ENV PATH="/nodejs/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
-
-# Runtime packages receive security fixes from the digest-pinned Debian base and
-# are covered by the image vulnerability gate; exact apt versions would prevent
-# those fixes from being selected on a rebuild. The upgrade also applies
-# bookworm-security updates published after the base image was built (the
-# official image can lag behind fixed packages such as perl-base).
-# hadolint ignore=DL3008
-RUN apt-get update \
-    && apt-get upgrade -y --no-install-recommends \
-    && apt-get install -y --no-install-recommends ca-certificates libpcre2-8-0 openssl \
-    && rm -rf /var/lib/apt/lists/* \
-    && groupadd --system --gid 1001 nodejs \
-    && useradd --system --uid 1001 --gid nodejs cleanpay \
-    && rm -rf /usr/local/lib/node_modules/npm \
-        /usr/local/lib/node_modules/corepack \
-        /opt/yarn-v1.22.22 \
-    && rm -f /usr/local/bin/npm /usr/local/bin/npx \
-        /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
+# Existing docker run/exec and Compose command overrides continue taking
+# an executable name followed by arguments, not Node arguments only.
+ENTRYPOINT []
 
 FROM runtime-base AS migration
 
@@ -86,31 +71,27 @@ LABEL org.opencontainers.image.revision="${CLEAN_PAY_REVISION}" \
       io.clean-pay.public-build-contract-version="${CLEAN_PAY_PUBLIC_BUILD_CONTRACT_VERSION}" \
       io.clean-pay.public-build-contract-sha256="${CLEAN_PAY_PUBLIC_BUILD_CONTRACT_SHA256}"
 
-COPY --from=dependencies --chown=cleanpay:nodejs /app/package.json /app/package-lock.json ./
-COPY --from=dependencies --chown=cleanpay:nodejs /app/node_modules ./node_modules
-COPY --chown=cleanpay:nodejs prisma ./prisma
-COPY --chown=cleanpay:nodejs prisma.config.ts ./prisma.config.ts
-COPY --chown=cleanpay:nodejs runtime/database-pool.mjs ./runtime/database-pool.mjs
-COPY --chown=cleanpay:nodejs runtime/production-env-rules.mjs ./runtime/production-env-rules.mjs
-COPY --chown=cleanpay:nodejs deploy/prod/deploy-log.mjs ./deploy/prod/deploy-log.mjs
-COPY --chown=cleanpay:nodejs deploy/prod/database-pool.mjs ./deploy/prod/database-pool.mjs
-COPY --chown=cleanpay:nodejs deploy/prod/credential-file-guard.mjs ./deploy/prod/credential-file-guard.mjs
-COPY --chown=cleanpay:nodejs deploy/prod/validate-env.mjs ./deploy/prod/validate-env.mjs
-COPY --chown=cleanpay:nodejs deploy/prod/production-env-rules.mjs ./deploy/prod/production-env-rules.mjs
-COPY --chown=cleanpay:nodejs deploy/prod/migration-rollback-verifier.mjs ./deploy/prod/migration-rollback-verifier.mjs
-COPY --chown=cleanpay:nodejs deploy/prod/database-privilege-manifest.mjs ./deploy/prod/database-privilege-manifest.mjs
-COPY --chown=cleanpay:nodejs deploy/prod/database-role-provision.mjs ./deploy/prod/database-role-provision.mjs
-COPY --chown=cleanpay:nodejs deploy/prod/prisma-migration-status.mjs ./deploy/prod/prisma-migration-status.mjs
+COPY --from=dependencies --chown=1001:1001 /app/package.json /app/package-lock.json ./
+COPY --from=dependencies --chown=1001:1001 /app/node_modules ./node_modules
+COPY --chown=1001:1001 prisma ./prisma
+COPY --chown=1001:1001 prisma.config.ts ./prisma.config.ts
+COPY --chown=1001:1001 runtime/database-pool.mjs ./runtime/database-pool.mjs
+COPY --chown=1001:1001 runtime/production-env-rules.mjs ./runtime/production-env-rules.mjs
+COPY --chown=1001:1001 deploy/prod/deploy-log.mjs ./deploy/prod/deploy-log.mjs
+COPY --chown=1001:1001 deploy/prod/database-pool.mjs ./deploy/prod/database-pool.mjs
+COPY --chown=1001:1001 deploy/prod/credential-file-guard.mjs ./deploy/prod/credential-file-guard.mjs
+COPY --chown=1001:1001 deploy/prod/validate-env.mjs ./deploy/prod/validate-env.mjs
+COPY --chown=1001:1001 deploy/prod/production-env-rules.mjs ./deploy/prod/production-env-rules.mjs
+COPY --chown=1001:1001 deploy/prod/migration-rollback-verifier.mjs ./deploy/prod/migration-rollback-verifier.mjs
+COPY --chown=1001:1001 deploy/prod/database-privilege-manifest.mjs ./deploy/prod/database-privilege-manifest.mjs
+COPY --chown=1001:1001 deploy/prod/database-role-provision.mjs ./deploy/prod/database-role-provision.mjs
+COPY --chown=1001:1001 deploy/prod/prisma-migration-status.mjs ./deploy/prod/prisma-migration-status.mjs
 
-# Exercise the migration CLI and its platform engine while the image is still
-# being built. A syntactically valid placeholder URL is sufficient for schema
-# validation and cannot open a database connection.
-RUN DATABASE_URL=postgresql://build:build@127.0.0.1:5432/build \
-    node node_modules/prisma/build/index.js validate
+COPY --chown=1001:1001 deploy/prod/start-migration.mjs ./deploy/prod/start-migration.mjs
 
-USER cleanpay
-
-CMD ["sh", "-c", "node deploy/prod/validate-env.mjs && node node_modules/prisma/build/index.js migrate deploy"]
+USER 1001:1001
+RUN ["/nodejs/bin/node", "deploy/prod/start-migration.mjs", "--validate-build-schema"]
+CMD ["/nodejs/bin/node", "deploy/prod/start-migration.mjs"]
 
 FROM runtime-base AS runner
 
@@ -144,54 +125,51 @@ ENV CLEAN_PAY_BAKED_TURNSTILE_WIDGET_ID=${TURNSTILE_WIDGET_ID}
 ENV HOSTNAME=0.0.0.0
 ENV PORT=4000
 
-COPY --from=builder --chown=cleanpay:nodejs /app/.next/standalone ./
-COPY --from=builder --chown=cleanpay:nodejs /app/.next/static ./.next/static
-COPY --from=builder --chown=cleanpay:nodejs /app/public ./public
+COPY --from=builder --chown=1001:1001 /app/.next/standalone ./
+COPY --from=builder --chown=1001:1001 /app/.next/static ./.next/static
+COPY --from=builder --chown=1001:1001 /app/public ./public
 # The standalone server bundles this adapter, while the retention worker imports
 # it directly. Copy only its runtime package pair; Prisma CLI remains migration-only.
-COPY --from=builder --chown=cleanpay:nodejs /app/node_modules/@prisma/adapter-pg ./node_modules/@prisma/adapter-pg
-COPY --from=builder --chown=cleanpay:nodejs /app/node_modules/@prisma/driver-adapter-utils ./node_modules/@prisma/driver-adapter-utils
-COPY --from=builder --chown=cleanpay:nodejs /app/node_modules/@prisma/debug ./node_modules/@prisma/debug
-COPY --from=builder --chown=cleanpay:nodejs /app/node_modules/pg ./node_modules/pg
-COPY --from=builder --chown=cleanpay:nodejs /app/node_modules/pg-cloudflare ./node_modules/pg-cloudflare
-COPY --from=builder --chown=cleanpay:nodejs /app/node_modules/pg-connection-string ./node_modules/pg-connection-string
-COPY --from=builder --chown=cleanpay:nodejs /app/node_modules/pg-int8 ./node_modules/pg-int8
-COPY --from=builder --chown=cleanpay:nodejs /app/node_modules/pg-pool ./node_modules/pg-pool
-COPY --from=builder --chown=cleanpay:nodejs /app/node_modules/pg-protocol ./node_modules/pg-protocol
-COPY --from=builder --chown=cleanpay:nodejs /app/node_modules/pg-types ./node_modules/pg-types
-COPY --from=builder --chown=cleanpay:nodejs /app/node_modules/pgpass ./node_modules/pgpass
-COPY --from=builder --chown=cleanpay:nodejs /app/node_modules/postgres-array ./node_modules/postgres-array
-COPY --from=builder --chown=cleanpay:nodejs /app/node_modules/postgres-bytea ./node_modules/postgres-bytea
-COPY --from=builder --chown=cleanpay:nodejs /app/node_modules/postgres-date ./node_modules/postgres-date
-COPY --from=builder --chown=cleanpay:nodejs /app/node_modules/postgres-interval ./node_modules/postgres-interval
-COPY --from=builder --chown=cleanpay:nodejs /app/node_modules/split2 ./node_modules/split2
-COPY --from=builder --chown=cleanpay:nodejs /app/node_modules/xtend ./node_modules/xtend
-COPY --chown=cleanpay:nodejs runtime/database-pool.mjs ./runtime/database-pool.mjs
-COPY --chown=cleanpay:nodejs runtime/production-env-rules.mjs ./runtime/production-env-rules.mjs
-COPY --chown=cleanpay:nodejs deploy/prod/application-drain-preload.cjs ./deploy/prod/application-drain-preload.cjs
-COPY --chown=cleanpay:nodejs deploy/prod/start.sh ./deploy/prod/start.sh
-COPY --chown=cleanpay:nodejs deploy/prod/deploy-log.mjs ./deploy/prod/deploy-log.mjs
-COPY --chown=cleanpay:nodejs deploy/prod/database-pool.mjs ./deploy/prod/database-pool.mjs
-COPY --chown=cleanpay:nodejs deploy/prod/credential-file-guard.mjs ./deploy/prod/credential-file-guard.mjs
-COPY --chown=cleanpay:nodejs deploy/prod/worker-shutdown.mjs ./deploy/prod/worker-shutdown.mjs
-COPY --chown=cleanpay:nodejs deploy/prod/validate-env.mjs ./deploy/prod/validate-env.mjs
-COPY --chown=cleanpay:nodejs deploy/prod/production-env-rules.mjs ./deploy/prod/production-env-rules.mjs
-COPY --chown=cleanpay:nodejs deploy/prod/reconcile-loop.mjs ./deploy/prod/reconcile-loop.mjs
-COPY --chown=cleanpay:nodejs deploy/prod/reconciliation-batch.mjs ./deploy/prod/reconciliation-batch.mjs
-COPY --chown=cleanpay:nodejs deploy/prod/reconciliation-support-handle.mjs ./deploy/prod/reconciliation-support-handle.mjs
-COPY --chown=cleanpay:nodejs deploy/prod/retention-cleanup.mjs ./deploy/prod/retention-cleanup.mjs
-COPY --chown=cleanpay:nodejs deploy/prod/retention-heartbeat.mjs ./deploy/prod/retention-heartbeat.mjs
-COPY --chown=cleanpay:nodejs deploy/prod/retention-loop.mjs ./deploy/prod/retention-loop.mjs
-COPY --chown=cleanpay:nodejs deploy/prod/payment-retention-hold.mjs ./deploy/prod/payment-retention-hold.mjs
-COPY --chown=cleanpay:nodejs deploy/prod/payment-retention-hold-command.mjs ./deploy/prod/payment-retention-hold-command.mjs
-COPY --chown=cleanpay:nodejs deploy/prod/encryption-rewrap.mjs ./deploy/prod/encryption-rewrap.mjs
-COPY --chown=cleanpay:nodejs deploy/prod/encryption-rewrap-command.mjs ./deploy/prod/encryption-rewrap-command.mjs
+COPY --from=builder --chown=1001:1001 /app/node_modules/@prisma/adapter-pg ./node_modules/@prisma/adapter-pg
+COPY --from=builder --chown=1001:1001 /app/node_modules/@prisma/driver-adapter-utils ./node_modules/@prisma/driver-adapter-utils
+COPY --from=builder --chown=1001:1001 /app/node_modules/@prisma/debug ./node_modules/@prisma/debug
+COPY --from=builder --chown=1001:1001 /app/node_modules/pg ./node_modules/pg
+COPY --from=builder --chown=1001:1001 /app/node_modules/pg-cloudflare ./node_modules/pg-cloudflare
+COPY --from=builder --chown=1001:1001 /app/node_modules/pg-connection-string ./node_modules/pg-connection-string
+COPY --from=builder --chown=1001:1001 /app/node_modules/pg-int8 ./node_modules/pg-int8
+COPY --from=builder --chown=1001:1001 /app/node_modules/pg-pool ./node_modules/pg-pool
+COPY --from=builder --chown=1001:1001 /app/node_modules/pg-protocol ./node_modules/pg-protocol
+COPY --from=builder --chown=1001:1001 /app/node_modules/pg-types ./node_modules/pg-types
+COPY --from=builder --chown=1001:1001 /app/node_modules/pgpass ./node_modules/pgpass
+COPY --from=builder --chown=1001:1001 /app/node_modules/postgres-array ./node_modules/postgres-array
+COPY --from=builder --chown=1001:1001 /app/node_modules/postgres-bytea ./node_modules/postgres-bytea
+COPY --from=builder --chown=1001:1001 /app/node_modules/postgres-date ./node_modules/postgres-date
+COPY --from=builder --chown=1001:1001 /app/node_modules/postgres-interval ./node_modules/postgres-interval
+COPY --from=builder --chown=1001:1001 /app/node_modules/split2 ./node_modules/split2
+COPY --from=builder --chown=1001:1001 /app/node_modules/xtend ./node_modules/xtend
+COPY --chown=1001:1001 runtime/database-pool.mjs ./runtime/database-pool.mjs
+COPY --chown=1001:1001 runtime/production-env-rules.mjs ./runtime/production-env-rules.mjs
+COPY --chown=1001:1001 deploy/prod/application-drain-preload.cjs ./deploy/prod/application-drain-preload.cjs
+COPY --chown=1001:1001 deploy/prod/start-application.mjs ./deploy/prod/start-application.mjs
+COPY --chown=1001:1001 deploy/prod/deploy-log.mjs ./deploy/prod/deploy-log.mjs
+COPY --chown=1001:1001 deploy/prod/database-pool.mjs ./deploy/prod/database-pool.mjs
+COPY --chown=1001:1001 deploy/prod/credential-file-guard.mjs ./deploy/prod/credential-file-guard.mjs
+COPY --chown=1001:1001 deploy/prod/worker-shutdown.mjs ./deploy/prod/worker-shutdown.mjs
+COPY --chown=1001:1001 deploy/prod/validate-env.mjs ./deploy/prod/validate-env.mjs
+COPY --chown=1001:1001 deploy/prod/production-env-rules.mjs ./deploy/prod/production-env-rules.mjs
+COPY --chown=1001:1001 deploy/prod/reconcile-loop.mjs ./deploy/prod/reconcile-loop.mjs
+COPY --chown=1001:1001 deploy/prod/reconciliation-batch.mjs ./deploy/prod/reconciliation-batch.mjs
+COPY --chown=1001:1001 deploy/prod/reconciliation-support-handle.mjs ./deploy/prod/reconciliation-support-handle.mjs
+COPY --chown=1001:1001 deploy/prod/retention-cleanup.mjs ./deploy/prod/retention-cleanup.mjs
+COPY --chown=1001:1001 deploy/prod/retention-heartbeat.mjs ./deploy/prod/retention-heartbeat.mjs
+COPY --chown=1001:1001 deploy/prod/retention-loop.mjs ./deploy/prod/retention-loop.mjs
+COPY --chown=1001:1001 deploy/prod/payment-retention-hold.mjs ./deploy/prod/payment-retention-hold.mjs
+COPY --chown=1001:1001 deploy/prod/payment-retention-hold-command.mjs ./deploy/prod/payment-retention-hold-command.mjs
+COPY --chown=1001:1001 deploy/prod/encryption-rewrap.mjs ./deploy/prod/encryption-rewrap.mjs
+COPY --chown=1001:1001 deploy/prod/encryption-rewrap-command.mjs ./deploy/prod/encryption-rewrap-command.mjs
 
-RUN sed -i 's/\r$//' ./deploy/prod/start.sh \
-    && chmod +x ./deploy/prod/start.sh
-
-USER cleanpay
+USER 1001:1001
 
 EXPOSE 4000
 
-CMD ["./deploy/prod/start.sh"]
+CMD ["/nodejs/bin/node", "deploy/prod/start-application.mjs"]

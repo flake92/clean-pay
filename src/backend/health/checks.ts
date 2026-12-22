@@ -1,6 +1,9 @@
 import type { ReadinessGateway } from "@/application/health/ports/readiness-gateway";
 import { redisCommand } from "@/backend/cache/redis";
 import { getEnv } from "@/backend/config/env";
+import { nativeOrigin } from "@/backend/integrations/remnashop/native-cabinet-session";
+import { nativeFetch } from "@/backend/integrations/remnashop/native-fetch";
+import { remnashopV1Enabled } from "@/shared/edge/remnashop-v1-mode";
 import { prismaDatabaseHealthCheck } from "@/backend/integrations/health/prisma-database-health-check";
 import {
   credentialedFetch,
@@ -20,6 +23,8 @@ async function cancelResponseBody(response: Response) {
 
 export function createProductionReadinessGateway(): ReadinessGateway {
   const env = getEnv();
+  const v1 = remnashopV1Enabled(process.env);
+  const cacheKey = v1 ? READINESS_CACHE_KEY + ":remnashop-v1-live" : env.readiness.remnashopV1 ? READINESS_CACHE_KEY + ":remnashop-v1" : READINESS_CACHE_KEY;
   const mailpitUrl = env.readiness.mailpitUrl;
   const remnawaveUrl = env.readiness.remnawaveUrl;
   const telegramOidcJwksUrl = env.readiness.telegramOidcJwksUrl
@@ -36,6 +41,42 @@ export function createProductionReadinessGateway(): ReadinessGateway {
       if (pong !== "PONG") throw new Error("Redis did not return PONG");
     },
     async checkRemnashop(signal) {
+      if (v1) {
+        // The same call the sign-in page makes: it proves the address, the
+        // API version and that customers have a way to sign in.
+        const response = await nativeFetch(new URL("/api/v1/auth/methods", nativeOrigin()), {
+          method: "GET", cache: "no-store", signal,
+        });
+        if (response.status !== 200) {
+          await cancelResponseBody(response);
+          throw new Error(`RemnaShop 1.2 /api/v1/auth/methods returned ${response.status}`);
+        }
+        const methods = await readBoundedJsonFromUnknown(response, { maxBytes: 16_384 });
+        if (!methods || typeof methods !== "object" || !("email" in methods) || !("telegram_deeplink" in methods)) {
+          throw new Error("RemnaShop 1.2 /api/v1/auth/methods returned an unexpected answer");
+        }
+        if (methods.email !== true && methods.telegram_deeplink !== true) {
+          throw new Error("RemnaShop 1.2 has no sign-in method enabled for the cabinet");
+        }
+        return;
+      }
+      if (env.readiness.remnashopV1) {
+        const response = await credentialedFetch(new URL("/readyz", env.remnashopApiBaseUrl), {
+          method: "GET",
+          cache: "no-store",
+          signal,
+        });
+        if (response.status !== 200) {
+          await cancelResponseBody(response);
+          throw new Error(`Remnashop v1 /readyz returned ${response.status}`);
+        }
+        const body = await readBoundedJsonFromUnknown(response, { maxBytes: 1024 });
+        if (!body || typeof body !== "object" || !("status" in body) || body.status !== "ready") {
+          throw new Error("Remnashop v1 /readyz returned an unexpected status");
+        }
+        // The upstream probe covers PostgreSQL and Redis only.
+        throw new Error("Remnashop v1 dependencies are ready; CleanPay auth, payments and migration are unverified");
+      }
       const plansResponse = await credentialedFetch(`${env.remnashopApiBaseUrl}/plans/public`, {
         cache: "no-store",
         signal,
@@ -164,10 +205,10 @@ export function createProductionReadinessGateway(): ReadinessGateway {
       },
     } : {}),
     readSharedState() {
-      return redisCommand(["GET", READINESS_CACHE_KEY]);
+      return redisCommand(["GET", cacheKey]);
     },
     async writeSharedState(value, ttlSeconds) {
-      await redisCommand(["SET", READINESS_CACHE_KEY, value, "EX", ttlSeconds]);
+      await redisCommand(["SET", cacheKey, value, "EX", ttlSeconds]);
     },
   };
 }

@@ -16,6 +16,11 @@ on:
           - chatwoot-diagnostic
           - navigation-contract
           - repair-contract
+      legacy_visual_ab:
+        description: Run the legacy exact browser A/B diagnostic (not a release gate)
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -73,8 +78,8 @@ jobs:
   secret-scan:
     if: >-
       !(github.event_name == 'workflow_dispatch' && contains(fromJSON('["navigation-contract","repair-contract"]'), inputs.browser_mode)) &&
-      !((github.event_name == 'workflow_dispatch' && inputs.browser_mode == 'chatwoot-diagnostic') ||
-      (github.event_name == 'push' && contains(github.event.head_commit.message, '[chatwoot-diagnostic]')))
+      !(github.event_name == 'workflow_dispatch' && inputs.legacy_visual_ab == true &&
+      inputs.browser_mode == 'chatwoot-diagnostic')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -90,8 +95,8 @@ jobs:
   codeql:
     if: >-
       !(github.event_name == 'workflow_dispatch' && contains(fromJSON('["navigation-contract","repair-contract"]'), inputs.browser_mode)) &&
-      !((github.event_name == 'workflow_dispatch' && inputs.browser_mode == 'chatwoot-diagnostic') ||
-      (github.event_name == 'push' && contains(github.event.head_commit.message, '[chatwoot-diagnostic]')))
+      !(github.event_name == 'workflow_dispatch' && inputs.legacy_visual_ab == true &&
+      inputs.browser_mode == 'chatwoot-diagnostic')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -112,15 +117,15 @@ jobs:
   static-analysis:
     if: >-
       !(github.event_name == 'workflow_dispatch' && contains(fromJSON('["navigation-contract","repair-contract"]'), inputs.browser_mode)) &&
-      !((github.event_name == 'workflow_dispatch' && inputs.browser_mode == 'chatwoot-diagnostic') ||
-      (github.event_name == 'push' && contains(github.event.head_commit.message, '[chatwoot-diagnostic]')))
+      !(github.event_name == 'workflow_dispatch' && inputs.legacy_visual_ab == true &&
+      inputs.browser_mode == 'chatwoot-diagnostic')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
     env:
       SHELLCHECK_IMAGE: koalaman/shellcheck-alpine:v0.11.0@sha256:9955be09ea7f0dbf7ae942ac1f2094355bb30d96fffba0ec09f5432207544002
-      HADOLINT_IMAGE: hadolint/hadolint:v2.14.0-alpine@sha256:7aba693c1442eb31c0b015c129697cb3b6cb7da589d85c7562f9deb435a6657c
+      HADOLINT_IMAGE: ghcr.io/hadolint/hadolint@sha256:7aba693c1442eb31c0b015c129697cb3b6cb7da589d85c7562f9deb435a6657c
       ACTIONLINT_IMAGE: rhysd/actionlint:1.7.7@sha256:887a259a5a534f3c4f36cb02dca341673c6089431057242cdc931e9f133147e9
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -166,8 +171,8 @@ jobs:
   validate:
     if: >-
       !(github.event_name == 'workflow_dispatch' && contains(fromJSON('["navigation-contract","repair-contract"]'), inputs.browser_mode)) &&
-      !((github.event_name == 'workflow_dispatch' && inputs.browser_mode == 'chatwoot-diagnostic') ||
-      (github.event_name == 'push' && contains(github.event.head_commit.message, '[chatwoot-diagnostic]')))
+      !(github.event_name == 'workflow_dispatch' && inputs.legacy_visual_ab == true &&
+      inputs.browser_mode == 'chatwoot-diagnostic')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -236,13 +241,13 @@ jobs:
   integration-services:
     if: >-
       !(github.event_name == 'workflow_dispatch' && contains(fromJSON('["navigation-contract","repair-contract"]'), inputs.browser_mode)) &&
-      !((github.event_name == 'workflow_dispatch' && inputs.browser_mode == 'chatwoot-diagnostic') ||
-      (github.event_name == 'push' && contains(github.event.head_commit.message, '[chatwoot-diagnostic]')))
+      !(github.event_name == 'workflow_dispatch' && inputs.legacy_visual_ab == true &&
+      inputs.browser_mode == 'chatwoot-diagnostic')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
+        image: public.ecr.aws/docker/library/postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
         env:
           POSTGRES_DB: clean_pay
           POSTGRES_USER: clean_pay
@@ -297,13 +302,13 @@ jobs:
   database-least-privilege:
     if: >-
       !(github.event_name == 'workflow_dispatch' && contains(fromJSON('["navigation-contract","repair-contract"]'), inputs.browser_mode)) &&
-      !((github.event_name == 'workflow_dispatch' && inputs.browser_mode == 'chatwoot-diagnostic') ||
-      (github.event_name == 'push' && contains(github.event.head_commit.message, '[chatwoot-diagnostic]')))
+      !(github.event_name == 'workflow_dispatch' && inputs.legacy_visual_ab == true &&
+      inputs.browser_mode == 'chatwoot-diagnostic')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
+        image: public.ecr.aws/docker/library/postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
         env:
           POSTGRES_DB: clean_pay
           POSTGRES_USER: clean_pay_bootstrap
@@ -360,7 +365,7 @@ jobs:
         # catalog differs from the migrated one: every new migration boundary
         # needs its restored fingerprint in DATABASE_REVIEWED_CATALOG_STATE_ALTERNATES.
         env:
-          POSTGRES_TOOLS_IMAGE: postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
+          POSTGRES_TOOLS_IMAGE: public.ecr.aws/docker/library/postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
         run: |
           set -euo pipefail
           dump="$RUNNER_TEMP/clean-pay-restore-check.dump"
@@ -384,8 +389,8 @@ jobs:
   container-security:
     if: >-
       !(github.event_name == 'workflow_dispatch' && contains(fromJSON('["navigation-contract","repair-contract"]'), inputs.browser_mode)) &&
-      !((github.event_name == 'workflow_dispatch' && inputs.browser_mode == 'chatwoot-diagnostic') ||
-      (github.event_name == 'push' && contains(github.event.head_commit.message, '[chatwoot-diagnostic]')))
+      !(github.event_name == 'workflow_dispatch' && inputs.legacy_visual_ab == true &&
+      inputs.browser_mode == 'chatwoot-diagnostic')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -427,6 +432,7 @@ jobs:
       NEXT_PUBLIC_BRAND_NAME: Clean Pay
       NEXT_PUBLIC_BRAND_LOGO_URL: /clean-pay-logo.png
       CLEAN_PAY_DEPLOY_SOURCE: build
+      CLEAN_PAY_CI_REGISTRY_MIRRORS: '1'
       CLEAN_PAY_IMAGE: clean-pay:ci
       CLEAN_PAY_MIGRATION_IMAGE: clean-pay-migration:ci
     steps:
@@ -441,9 +447,12 @@ jobs:
         run: bash scripts/security/verify-data-service-sandbox.sh
       - name: Build both exact executable container targets
         run: |
+          ci_dockerfile="$(mktemp)"
+          trap 'rm -f -- "$ci_dockerfile"' EXIT
+          bash scripts/security/write-ci-registry-dockerfile.sh Dockerfile > "$ci_dockerfile"
           public_contract_version="$(node scripts/security/compute-public-build-contract.mjs --version)"
           public_contract_sha256="$(node scripts/security/compute-public-build-contract.mjs)"
-          docker build \
+          docker build --file "$ci_dockerfile" \
             --target runner \
             --build-arg CLEAN_PAY_RELEASE=ci \
             --build-arg CLEAN_PAY_REVISION="$GITHUB_SHA" \
@@ -456,7 +465,7 @@ jobs:
             --build-arg NEXT_PUBLIC_BRAND_LOGO_URL="$NEXT_PUBLIC_BRAND_LOGO_URL" \
             --tag clean-pay:ci \
             .
-          docker build \
+          docker build --file "$ci_dockerfile" \
             --target migration \
             --build-arg CLEAN_PAY_RELEASE=ci \
             --build-arg CLEAN_PAY_REVISION="$GITHUB_SHA" \
@@ -464,6 +473,8 @@ jobs:
             --build-arg CLEAN_PAY_PUBLIC_BUILD_CONTRACT_SHA256="$public_contract_sha256" \
             --tag clean-pay-migration:ci \
             .
+          sha256sum Dockerfile "$ci_dockerfile" > clean-pay-ci-build-recipes.log
+          docker image inspect --format '{{.Id}}' clean-pay:ci clean-pay-migration:ci >> clean-pay-ci-build-recipes.log
       - name: Smoke-test migration image environment validation
         run: |
           docker run --rm --read-only --cap-drop ALL \
@@ -481,8 +492,9 @@ jobs:
             --security-opt no-new-privileges:true \
             --pids-limit 128 --memory 1g --cpus 1 \
             --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777 \
-            --entrypoint sh clean-pay-migration:ci -ceu \
-            'if touch /app/clean-pay-write-probe 2>/dev/null; then exit 1; fi; touch /tmp/clean-pay-write-probe; rm /tmp/clean-pay-write-probe'
+            --network none \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/scripts/security/fixtures/runtime-probe.mjs,target=/run/cleanpay-probe.mjs,readonly" \
+            --entrypoint node clean-pay-migration:ci /run/cleanpay-probe.mjs migration
       - name: Smoke-test the standalone production runtime
         run: |
           docker run --detach --name clean-pay-ci-runtime \
@@ -492,8 +504,15 @@ jobs:
             --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777 \
             --tmpfs /app/.next/cache:rw,noexec,nosuid,nodev,size=128m,mode=0700,uid=1001,gid=1001 \
             --publish 127.0.0.1:4000:4000 \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/scripts/security/fixtures/runtime-probe.mjs,target=/run/cleanpay-probe.mjs,readonly" \
             --env DATABASE_URL \
             --env CLEAN_PAY_RUNTIME_ROLE=application \
+            --env CLEAN_PAY_V1_REQUEST_CODE=true \
+            --env CLEAN_PAY_V1_NATIVE_SESSION=true \
+            --env CLEAN_PAY_V1_NATIVE_REFRESH=true \
+            --env CLEAN_PAY_V1_CABINET_CONNECT_PREVIEW=true \
+            --env CLEAN_PAY_V1_SUBSCRIPTION_LIST=true \
+            --env CLEAN_PAY_V1_SUBSCRIPTION_CONNECT=true \
             --env REDIS_URL \
             --env APP_URL \
             --env NEXT_PUBLIC_APP_URL \
@@ -536,8 +555,21 @@ jobs:
             'http://127.0.0.1:4000/_next/image?url=%2Fclean-pay-logo.png&w=64&q=75'
           node scripts/security/verify-server-action-boundary.mjs \
             http://127.0.0.1:4000 "$NEXT_PUBLIC_APP_URL"
-          docker exec clean-pay-ci-runtime sh -ceu \
-            'if touch /app/clean-pay-write-probe 2>/dev/null; then exit 1; fi; touch /tmp/clean-pay-write-probe; rm /tmp/clean-pay-write-probe; touch /app/.next/cache/clean-pay-write-probe; rm /app/.next/cache/clean-pay-write-probe'
+          cabinet_proof="$RUNNER_TEMP/cabinet-release-fence"
+          mkdir -p "$cabinet_proof"
+          {
+            sha256sum Dockerfile scripts/security/verify-cabinet-release-fence.mjs
+            git rev-parse HEAD
+            docker inspect --format '{{.Image}}' clean-pay-ci-runtime
+          } > "$cabinet_proof/inputs.txt"
+          result=0
+          node scripts/security/verify-cabinet-release-fence.mjs \
+            http://127.0.0.1:4000 "$NEXT_PUBLIC_APP_URL" \
+            > "$cabinet_proof/stdout.log" 2> "$cabinet_proof/stderr.log" || result=$?
+          printf '%s\n' "$result" > "$cabinet_proof/result.exit"
+          cat "$cabinet_proof/stdout.log" "$cabinet_proof/stderr.log"
+          test "$result" = 0
+          docker exec clean-pay-ci-runtime node /run/cleanpay-probe.mjs app
           test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' clean-pay-ci-runtime)" = true
           if docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' clean-pay-ci-runtime \
             | grep -Eq '^(POSTGRES_(DB|USER|PASSWORD)|MIGRATION_DATABASE_URL|RETENTION_DATABASE_URL|HOLD_OPERATOR_DATABASE_URL)='; then
@@ -549,6 +581,14 @@ jobs:
           docker logs clean-pay-ci-runtime 2>&1 | grep --quiet 'event=production_environment_validated'
           node scripts/security/verify-app-graceful-request.mjs \
             http://127.0.0.1:4000 "$NEXT_PUBLIC_APP_URL" clean-pay-ci-runtime 120
+      - name: Preserve cabinet production flag boundary evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cabinet-release-fence
+          path: ${{ runner.temp }}/cabinet-release-fence
+          if-no-files-found: warn
+          retention-days: 10
       - name: Verify the full hardened migration and worker topology
         run: bash scripts/security/verify-runtime-sandbox.sh clean-pay:ci clean-pay-migration:ci
       - name: Generate application image SBOM
@@ -589,15 +629,13 @@ jobs:
         run: |
           node scripts/security/enforce-container-vulnerability-policy.mjs \
             --report clean-pay-application.trivy.json \
-            --policy security/container-vulnerability-exceptions.json \
-            --policy-supplement security/container-vulnerability-exceptions-2026-09-04.json \
+            --policy security/container-vulnerability-policy-distroless.json \
             --target runner \
             --mode inventory \
             --output clean-pay-application.vulnerability-attestation.json
           node scripts/security/enforce-container-vulnerability-policy.mjs \
             --report clean-pay-migration.trivy.json \
-            --policy security/container-vulnerability-exceptions.json \
-            --policy-supplement security/container-vulnerability-exceptions-2026-09-04.json \
+            --policy security/container-vulnerability-policy-distroless.json \
             --target migration \
             --mode inventory \
             --output clean-pay-migration.vulnerability-attestation.json
@@ -609,6 +647,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           path: |
+            clean-pay-ci-build-recipes.log
             clean-pay-application.trivy.json
             clean-pay-migration.trivy.json
             clean-pay-application.vulnerability-attestation.json
@@ -633,16 +672,17 @@ jobs:
           path: |
             .image-rollback-rehearsal/report.json
             .image-rollback-rehearsal/traffic/result.json
+            .image-rollback-rehearsal/previous-image-recipes.log
 
   production-image-browser-journey:
-    # Four images, two full stacks and exact browser/network A/B comparison are
-    # diagnostic evidence, not a per-change user contract. Normal push and pull
-    # request runs remain blocked by validate, full-stack-e2e, migrations and
-    # container-security; this expensive proof runs only by explicit opt-in.
+    # Keep the offline repair contracts runnable. The legacy four-image A/B
+    # only runs when a human explicitly opts in through workflow_dispatch.
+    # It must not be used as release acceptance when the diagnostic is disabled.
     if: >-
-      github.event_name == 'schedule' ||
-      (github.event_name == 'workflow_dispatch' && inputs.browser_mode != 'navigation-contract') ||
-      (github.event_name == 'push' && contains(github.event.head_commit.message, '[chatwoot-diagnostic]'))
+      github.event_name == 'workflow_dispatch' &&
+      (inputs.browser_mode == 'repair-contract' ||
+      (inputs.legacy_visual_ab == true &&
+      contains(fromJSON('["full","chatwoot-diagnostic"]'), inputs.browser_mode)))
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -720,7 +760,7 @@ jobs:
             --env PGUSER=clean_pay_bootstrap \
             --env PGPASSWORD=synthetic \
             --volume "$fixture_file:/fixture/db-observer-provision.sh:ro" \
-            postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73 \
+            public.ecr.aws/docker/library/postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73 \
             /fixture/db-observer-provision.sh \
             >/dev/null 2>&1
           status=$?
@@ -865,7 +905,7 @@ jobs:
         if: ${{ inputs.browser_mode != 'repair-contract' }}
         id: provider_phase
         env:
-          CLEAN_PAY_LIVE_OVERLAP_PROVIDER_MODE: ${{ ((github.event_name == 'workflow_dispatch' && inputs.browser_mode == 'chatwoot-diagnostic') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[chatwoot-diagnostic]'))) && 'defer-chatwoot-diagnostic' || 'prove' }}
+          CLEAN_PAY_LIVE_OVERLAP_PROVIDER_MODE: ${{ (inputs.browser_mode == 'chatwoot-diagnostic') && 'defer-chatwoot-diagnostic' || 'prove' }}
         run: |
           printf 'execution_mode=%s\n' "$CLEAN_PAY_LIVE_OVERLAP_PROVIDER_MODE" >> "$GITHUB_OUTPUT"
           node tests/browser/journeys/run-production-image-live-overlap.mjs run \
@@ -958,11 +998,12 @@ jobs:
   remnashop-migration-rehearsal:
     if: >-
       !(github.event_name == 'workflow_dispatch' && contains(fromJSON('["navigation-contract","repair-contract"]'), inputs.browser_mode)) &&
-      !((github.event_name == 'workflow_dispatch' && inputs.browser_mode == 'chatwoot-diagnostic') ||
-      (github.event_name == 'push' && contains(github.event.head_commit.message, '[chatwoot-diagnostic]')))
+      !(github.event_name == 'workflow_dispatch' && inputs.legacy_visual_ab == true &&
+      inputs.browser_mode == 'chatwoot-diagnostic')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
+      CLEAN_PAY_CI_REGISTRY_MIRRORS: '1'
       REMNASHOP_SOURCE: ${{ github.workspace }}/.migration-remnashop
       REHEARSAL_OUTPUT_DIR: ${{ github.workspace }}/.migration-rehearsal
     steps:
@@ -974,7 +1015,12 @@ jobs:
           node-version-file: .node-version
       - name: Rehearse populated Clean Pay session, payment and rollback migrations
         shell: bash
-        run: bash scripts/security/rehearse-clean-pay-migrations.sh
+        run: |
+          ci_dockerfile="$(mktemp)"
+          trap 'rm -f -- "$ci_dockerfile"' EXIT
+          bash scripts/security/write-ci-registry-dockerfile.sh Dockerfile > "$ci_dockerfile"
+          CLEAN_PAY_CI_MIGRATION_DOCKERFILE="$ci_dockerfile" \
+            bash scripts/security/rehearse-clean-pay-migrations.sh
       - name: Check out the exact reviewed Remnashop migration source
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -1003,11 +1049,15 @@ jobs:
   full-stack-e2e:
     if: >-
       !(github.event_name == 'workflow_dispatch' && contains(fromJSON('["navigation-contract","repair-contract"]'), inputs.browser_mode)) &&
-      !((github.event_name == 'workflow_dispatch' && inputs.browser_mode == 'chatwoot-diagnostic') ||
-      (github.event_name == 'push' && contains(github.event.head_commit.message, '[chatwoot-diagnostic]')))
+      !(github.event_name == 'workflow_dispatch' && inputs.legacy_visual_ab == true &&
+      inputs.browser_mode == 'chatwoot-diagnostic')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
+      CLEAN_PAY_CI_POSTGRES_IMAGE: public.ecr.aws/docker/library/postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
+      CLEAN_PAY_CI_REDIS_IMAGE: public.ecr.aws/docker/library/redis@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf
+      CLEAN_PAY_CI_VALKEY_IMAGE: ghcr.io/valkey-io/valkey@sha256:de31910896150d5e754a07d57d227cfdde4e258ddd0d1aa4607f2d2f95843715
+      CLEAN_PAY_CI_NODE_ALPINE_IMAGE: public.ecr.aws/docker/library/node@sha256:d32cdf619f63fe0471182d08996dd516c6275bb5fd31ae06e55a570bd9e1ad43
       CLEAN_PAY_DEVCONTAINER_PROJECT: clean-pay-e2e-${{ github.run_id }}-${{ github.run_attempt }}
       REMNASHOP_HOST_SOURCE: ${{ github.workspace }}/.e2e-remnashop
       REMNASHOP_BUILD_REVISION: 63c2873dea8367e2a3c3b757d5084951379d64a5
@@ -1028,8 +1078,16 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
+      - name: Quarantine untracked agent instructions before mounting the CI workspace
+        run: |
+          set -euo pipefail
+          if [[ -e AGENTS.md || -L AGENTS.md ]] && ! git ls-files --error-unmatch -- AGENTS.md >/dev/null 2>&1; then
+            quarantine="$(mktemp -d "$RUNNER_TEMP/cleanpay-agent-instructions.XXXXXX")"
+            mv -- AGENTS.md "$quarantine/AGENTS.md"
+          fi
       - run: timeout --signal=TERM --kill-after=30s 12m npm run test:e2e
         env:
+          CLEAN_PAY_E2E_SKIP_AGENT_FILES: "1"
           KEEP_E2E_STACK: "1"
           CLEAN_PAY_E2E_DIAGNOSTICS: "1"
       - name: Collect Docker diagnostics
