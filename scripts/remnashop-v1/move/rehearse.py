@@ -1,0 +1,117 @@
+"""Runs the move against synthetic fork data with RemnaShop 1.2's own migration code.
+
+Usage, from a RemnaShop 1.2 backend checkout, with its environment and DATABASE_*
+pointing at a scratch PostgreSQL that holds a migrated, empty fork database:
+
+    PYTHONPATH=. python .../move/rehearse.py <empty fork 0064 database>
+"""
+
+import asyncio
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import asyncpg
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from app.cli.legacy.migrate import migrate, upgrade_legacy_schema
+from app.cli.legacy.panel import PanelIndex
+from app.core.config import AppConfig
+from app.core.enums import SubscriptionStatus
+
+HERE = Path(__file__).parent
+config = AppConfig.get()
+DB = config.database
+
+
+async def connect(name: str) -> asyncpg.Connection:
+    return await asyncpg.connect(
+        host=DB.host, port=DB.port, user=DB.user, password=DB.password.get_secret_value(), database=name
+    )
+
+
+def panel(without: str = "") -> PanelIndex:
+    day = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    users = {"shortanna": (71, 20), "shortboris": (72, 9)}
+    users.pop(without, None)
+    return PanelIndex(
+        by_short_uuid={name: number for name, (number, _) in users.items()},
+        status={number: SubscriptionStatus.ACTIVE for number, _ in users.values()},
+        expire_at={number: day + timedelta(days=days) for number, days in users.values()},
+        url={number: f"https://sub.example.test/{name}" for name, (number, _) in users.items()},
+    )
+
+
+async def move(source: str, extra: str = "", accept: str = "", index: PanelIndex | None = None) -> asyncpg.Connection:
+    admin = await connect("postgres")
+    name = "remnashop_move_rehearsal"
+    await admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+    await admin.execute(f'CREATE DATABASE "{name}" TEMPLATE "{source}"')
+    await admin.close()
+    db = await connect(name)
+    await db.execute("SET timezone = 'UTC'")
+    await db.execute((HERE / "fixture-0064.sql").read_text() + extra)
+    await db.execute(f"SET bridge.database = '{name}'; SET bridge.accept = '{accept}'")
+    await db.execute((HERE / "bridge-0064.sql").read_text())
+    engine = create_async_engine(DB.model_copy(update={"name": name}).dsn)
+    await upgrade_legacy_schema(engine)
+    result = await migrate(
+        engine, panel_index=index or panel(), crypt_key=config.crypt_key.get_secret_value(),
+        bot_owner_id=1000, original_revision="0046",
+    )
+    await engine.dispose()
+    print(result.report.render())
+    db.add_log_listener(lambda _, message: print("  ", message.message))
+    await db.execute((HERE / "finish-1.2.sql").read_text())
+    return db
+
+
+async def refused(source: str, expected: str, **case: object) -> None:
+    try:
+        await move(source, **case)  # type: ignore[arg-type]
+    except asyncpg.PostgresError as error:
+        assert expected in str(error), f"expected {expected}, got: {error}"
+        print(f"ok   refused: {expected}")
+        return
+    raise AssertionError(f"not refused: {expected}")
+
+
+async def main(source: str) -> None:
+    db = await move(source)
+    users = {row["id"]: row for row in await db.fetch("SELECT * FROM users")}
+    assert users[2]["email"] == "anna@example.test" and users[2]["points"] == 15
+    assert users[3]["email_canonical"] == "boris@example.test" and users[3]["purchase_discount"] == 5
+    assert users[4]["email"] is None, "an unconfirmed address must not open a Telegram account"
+    assert users[5]["email"] == "gleb@example.test"
+    assert users[6]["is_blocked"]
+    assert [users[n]["marketing_opt_out"] for n in (2, 3, 5)] == [False, True, False]
+    credit = await db.fetchrow("SELECT paid, seconds FROM credit_segments WHERE subscription_id = 1")
+    assert credit["paid"] == 300, f"the gift leaked into the buyer's credit: {credit}"
+    gift = await db.fetchrow("SELECT * FROM transactions WHERE id = 3")
+    assert gift["status"] == "PAID" and gift["plan_id"] is None and gift["final_price"] == 3000
+    code = await db.fetchrow("SELECT * FROM promocodes WHERE code = 'GIFT-AAAA-BBBB-CCCC'")
+    assert code["is_active"] and code["reward_plan_id"] == 1 and code["reward_duration_days"] == 365
+    kept = await db.fetchrow("SELECT gift_buyer_id, gift_anonymous FROM remnashop_fork_archive.promocodes WHERE id = 1")
+    assert kept["gift_buyer_id"] == 2 and kept["gift_anonymous"]
+    await db.close()
+    print("ok   moved")
+
+    paid = ("UPDATE transactions SET fulfillment_status = 'MANUAL_REQUIRED', fulfillment_completed_at = NULL,"
+            " fulfillment_last_error = 'X' WHERE id = 2;")
+    await refused(source, "undelivered_payment: 1", extra=paid)
+    db = await move(source, extra=paid, accept="undelivered_payment")
+    assert await db.fetchval("SELECT count(*) FROM remnashop_fork_archive.findings") == 1
+    await db.close()
+    await refused(source, "open_order", extra="UPDATE transactions SET created_at = now() WHERE id = 4;")
+    await refused(source, "owed_reward", extra="UPDATE referral_rewards SET state = 'MANUAL_REQUIRED', is_issued = false, issued_at = NULL;")
+    await refused(source, "shared_mailbox: 2", extra="UPDATE users SET email = 'g.leb@gmail.com' WHERE id = 5; UPDATE users SET email = 'gleb+x@googlemail.com' WHERE id = 3;")
+    await refused(source, "gift_without_plan", extra="UPDATE promocodes SET plan_snapshot = plan_snapshot || '{\"id\": 99}' WHERE id = 1;")
+    await refused(source, "no_sign_in", extra="UPDATE users SET email = NULL, is_email_verified = false WHERE id = 3;")
+    await refused(source, "live_subscription_lost", index=panel(without="shortboris"))
+    await refused(source, "price_became_zero", extra="DELETE FROM plan_prices WHERE id = 1;")
+    await refused(source, "not the stock 0046 structure", extra="ALTER TABLE users ADD COLUMN surprise integer;")
+    print("ALL OK")
+
+
+if __name__ == "__main__":
+    asyncio.run(main(sys.argv[1]))
