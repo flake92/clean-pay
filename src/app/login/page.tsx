@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { V1LoginPage } from "@/app/_components/v1-pages";
+import { remnashopV1Enabled } from "@/shared/edge/remnashop-v1-mode";
 import { NativeEmailPreview } from "@/app/auth/v1/email/native-email-preview";
 import { loadNativeEmailAvailability } from "@/app/auth/v1/email/load-native-email-availability";
 import { nativeEmailPreviewEnabled } from "@/app/auth/v1/email/preview-enabled";
@@ -30,6 +32,7 @@ export default async function LoginPage({
 }: {
   searchParams: Promise<{
     native?: string | string[];
+    ended?: string | string[];
     auth?: string | string[];
     redirect_to?: string | string[];
   }>;
@@ -40,6 +43,8 @@ export default async function LoginPage({
   const rawRedirect = firstSearchParam(params.redirect_to);
   const redirectTo = safeRedirectPath(rawRedirect) ?? "/cabinet";
   const initialError = loginError(firstSearchParam(params.auth));
+
+  if (remnashopV1Enabled(process.env)) return <V1LoginPage redirectTo={redirectTo} ended={params.ended !== undefined} />;
 
   const nativePreview = nativeEmailPreviewEnabled(process.env);
   if (nativePreview && params.native === "email") {

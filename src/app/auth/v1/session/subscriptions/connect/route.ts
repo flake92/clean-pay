@@ -4,6 +4,7 @@ import {
   cancelUpstreamResponseBody, credentialedFetch, getEnv, isValidSubscriptionUrl, loadNativeSession,
   nativeOrigin, nativeCabinetReadSessionEnabled, readBoundedResponseText, readNativeSessionHandle,
   validateRequestSource,
+  nativeFeatureEnabled,
 } from "@/app/_composition/remnashop-v1-runtime";
 
 const headers = { "cache-control": "no-store", "referrer-policy": "no-referrer" };
@@ -23,7 +24,7 @@ const ownedList = z.object({
   && new Set(value.items.map(s => s.id)).size === value.items.length);
 
 export async function POST(request: Request) {
-  if (!nativeCabinetReadSessionEnabled() || process.env.CLEAN_PAY_V1_SUBSCRIPTION_CONNECT !== "true") return reply(404);
+  if (!nativeCabinetReadSessionEnabled() || !nativeFeatureEnabled(process.env, "SUBSCRIPTION_CONNECT")) return reply(404);
   if (!validateRequestSource({ headers: request.headers, trustedAppUrl: getEnv().publicAppUrl }).ok) return reply(403);
   const handle = readNativeSessionHandle(request);
   if (!handle) return reply(401);
@@ -60,7 +61,7 @@ export async function POST(request: Request) {
 
     // Re-check the same local authorization before returning a private destination.
     const after = await loadNativeSession(origin, handle);
-    if (!after || after.accessToken !== session.accessToken || after.userId !== session.userId
+    if (!after || after.userId !== session.userId
       || after.canonicalEmail !== session.canonicalEmail) return reply(401);
     const selected = decoded.data.items.find(current => current.id === id);
     if (!selected || selected.status !== "ACTIVE" || selected.paused_by_channel_leave

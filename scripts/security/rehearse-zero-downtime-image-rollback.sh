@@ -88,7 +88,11 @@ ROLE_ENV_COMPATIBILITY_DELTA=$(
 readonly ROLE_ENV_COMPATIBILITY_DELTA
 # REMNAWAVE_COOKIE (0.3.4) is optional and absent from the synthetic env, so the
 # baseline image still receives exactly the role environment it was built for.
-readonly EXPECTED_ROLE_ENV_COMPATIBILITY_DELTA='+    "NEXT_PUBLIC_APP_ALIAS_ORIGINS",
+# The three RemnaShop 1.2 names are left out for it by rollback-env-compat.mjs.
+readonly EXPECTED_ROLE_ENV_COMPATIBILITY_DELTA='+    "CLEAN_PAY_REMNASHOP_API",
++    "CLEAN_PAY_V1_API_ORIGIN",
++    "CLEAN_PAY_V1_PROXY_SECRET",
++    "NEXT_PUBLIC_APP_ALIAS_ORIGINS",
 +    "REMNAWAVE_COOKIE",
 +    "PAYMENT_DATA_RETENTION_ENABLED",'
 [[ "$ROLE_ENV_COMPATIBILITY_DELTA" == "$EXPECTED_ROLE_ENV_COMPATIBILITY_DELTA" ]] \

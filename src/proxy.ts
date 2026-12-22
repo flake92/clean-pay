@@ -39,6 +39,8 @@ import {
 } from "@/shared/edge/proxy-security-policy";
 import { REFERRAL_ATTRIBUTION_COOKIE_NAME } from "@/shared/domain/referrals";
 import { buildContentSecurityPolicy } from "@/shared/security/content-security-policy";
+import { remnashopV1Enabled } from "@/shared/edge/remnashop-v1-mode";
+import { remnashopV1RouteDecision } from "@/shared/edge/remnashop-v1-route-policy";
 import { needsNativeCabinetServerGate, needsReleaseCabinetCheckoutGate } from "@/shared/edge/native-cabinet-preview";
 
 if (!removedBrowserTransportPaths.includes('/api/bff/payments/status')) {
@@ -178,6 +180,45 @@ async function browserMutationGuard(request: NextRequest) {
   });
 }
 
+/** v1 sessions live on the server: each route and page checks its own. */
+async function remnashopV1Response(
+  request: NextRequest,
+  security: ProxyRequestSecurity,
+  accessLogPathname: string,
+) {
+  const { pathname, searchParams } = request.nextUrl;
+  const decision = remnashopV1RouteDecision(request.method, pathname, searchParams);
+  const log = matchesRoutineReadinessProbe(pathname, request.method) ? logger.debug : logger.info;
+  log("http_request_decision", {
+    method: request.method,
+    pathname: accessLogPathname,
+    action: "remnashop_v1_" + decision.kind,
+    requestId: security.requestId,
+    traceId: security.traceId,
+  }, {
+    category: "http",
+    source: "http.access",
+    message: `${request.method} ${accessLogPathname} -> ${decision.kind}`,
+  });
+  if (decision.kind === "redirect") {
+    const response = NextResponse.redirect(localRedirectUrl(request, decision.to));
+    response.headers.set("cache-control", "no-store");
+    return secureResponse(response, security);
+  }
+  if (decision.kind === "missing") {
+    return secureResponse(new NextResponse(null, { status: 404, headers: { "cache-control": "no-store" } }), security);
+  }
+  if (!isInternalServiceRequest(pathname, request.method)) {
+    const mutation = await browserMutationGuard(request);
+    if (!mutation.ok) return secureResponse(new NextResponse(null, { status: mutation.status }), security);
+  }
+  const response = continueRequest(security);
+  if (pathname === "/login" || pathname === "/cabinet" || pathname === "/payment/result") {
+    response.headers.set("cache-control", "private, no-store");
+  }
+  return response;
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const accessLogPathname = accessLogRouteTemplate(pathname);
@@ -233,6 +274,10 @@ export async function proxy(request: NextRequest) {
     response.headers.set("cache-control", "private, no-store");
     response.headers.set("referrer-policy", "no-referrer");
     return response;
+  }
+
+  if (remnashopV1Enabled(process.env)) {
+    return remnashopV1Response(request, security, accessLogPathname);
   }
 
   const accessState = await getAccessState({

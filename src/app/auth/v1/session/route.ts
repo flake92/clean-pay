@@ -18,7 +18,7 @@ import {
   validateRequestSource,
 } from "@/app/_composition/remnashop-v1-runtime";
 
-const profile = z.object({ id: z.number().int().positive().safe(), email: z.string().max(255).email() });
+const profile = z.object({ id: z.number().int().positive().safe(), email: z.string().max(255).email().nullable() });
 const headers = { "cache-control": "no-store" };
 
 function status(code: number, clear = false) {
@@ -48,7 +48,7 @@ export async function POST(request: Request) {
       return status(upstream.status === 401 || upstream.status === 403 ? 401 : 502);
     }
     const user = profile.parse(JSON.parse(await readBoundedResponseText(upstream, { maxBytes: 32768 })));
-    if (user.id !== session.userId || canonicalV1Email(user.email) !== session.canonicalEmail) return status(401);
+    if (user.id !== session.userId || (user.email === null ? null : canonicalV1Email(user.email)) !== session.canonicalEmail) return status(401);
     return NextResponse.json({ id: user.id, email: user.email }, { headers });
   } catch {
     return status(503);

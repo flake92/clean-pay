@@ -28,6 +28,8 @@ import { nativeNamePreviewEnabled } from "@/shared/edge/native-name-preview";
 import { nativeBasePricePreviewEnabled, nativeChangePricePreviewEnabled, nativeRenewalPricePreviewEnabled } from "./native-base-price-view";
 import { isolatedReleaseCabinetEnabled, nativeCabinetPreviewEnabled } from "@/shared/edge/native-cabinet-preview";
 import { connection } from "next/server";
+import { remnashopV1Enabled } from "@/shared/edge/remnashop-v1-mode";
+import { V1CabinetPage } from "@/app/_components/v1-pages";
 
 const requireRequestCabinetEntrySession = cache(() => requireCabinetEntrySession("/cabinet"));
 
@@ -97,7 +99,7 @@ function LegacyCabinetPage() {
   );
 }
 
-type CabinetSearch = Promise<{ native?: string | string[] }>;
+type CabinetSearch = Promise<{ native?: string | string[]; plan?: string | string[] }>;
 
 async function hasPreviewSession(): Promise<boolean> {
   try {
@@ -141,6 +143,7 @@ async function CabinetProfile({ searchParams }: { searchParams: CabinetSearch })
 }
 
 export default function CabinetPage({ searchParams }: { searchParams: CabinetSearch }) {
+  if (remnashopV1Enabled(process.env)) return <Suspense fallback={<CabinetLoading />}><V1CabinetPage searchParams={searchParams} /></Suspense>;
   if (!nativeCabinetPreviewEnabled(process.env)) return <LegacyCabinetPage />;
   return <Suspense fallback={<CabinetLoading />}><CabinetProfile searchParams={searchParams}/></Suspense>;
 }

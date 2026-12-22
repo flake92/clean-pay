@@ -22,7 +22,10 @@ import {
 
 const LEGACY_BASELINE_OMITTED_SETTINGS = Object.freeze([
   "CLEAN_PAY_CONFIG_VERSION",
+  "CLEAN_PAY_REMNASHOP_API",
   "CLEAN_PAY_UPGRADE_SOURCE_VERSION",
+  "CLEAN_PAY_V1_API_ORIGIN",
+  "CLEAN_PAY_V1_PROXY_SECRET",
   "NEXT_PUBLIC_APP_ALIAS_ORIGINS",
   "PAYMENT_DATA_RETENTION_ENABLED",
 ]);
@@ -54,6 +57,12 @@ export function projectRollbackCompatibilityEnvironment(contents, revision) {
     contents,
     "rollback authoritative environment",
   );
+  // The baseline only speaks the fork API, which stock RemnaShop 1.2 does not have.
+  if (environment.CLEAN_PAY_REMNASHOP_API) {
+    throw new Error(
+      "this image cannot work with RemnaShop 1.2: start the old shop and clear CLEAN_PAY_REMNASHOP_API first",
+    );
+  }
   const omitted = new Set(omittedNames);
   const observed = new Set();
   const lines = contents.replace(/^\uFEFF/, "").split(/\r?\n/);

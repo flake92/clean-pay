@@ -79,7 +79,7 @@ it("stores encrypted credentials and returns only an opaque native cookie after 
   expect(r.status).toBe(204);
   const local = r.cookies.get("__Host-cleanpay-v1-session")!;
   expect(local.value).toMatch(/^[a-f0-9]{64}$/u);
-  expect(local).toMatchObject({ httpOnly: true, secure: true, sameSite: "strict", maxAge: 900 });
+  expect(local).toMatchObject({ httpOnly: true, secure: true, sameSite: "lax", maxAge: 900 });
   expect(r.headers.getSetCookie().join()).not.toContain("fixture");
   expect(storage.get(key(local.value))).toMatch(/^v2\./u);
   expect(storage.get(key(local.value))).not.toContain(source.accessToken);

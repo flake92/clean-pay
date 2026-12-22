@@ -9,10 +9,11 @@ export {
 } from "@/backend/errors/service-error";
 export {
   cancelUpstreamResponseBody,
-  credentialedFetch,
   readBoundedResponseText,
   readBoundedJsonFromUnknown,
 } from "@/backend/integrations/http/upstream-http";
+export { nativeFetch as credentialedFetch } from "@/backend/integrations/remnashop/native-fetch";
+export { nativeFeatureEnabled, remnashopV1Enabled } from "@/shared/edge/remnashop-v1-mode";
 export {
   assertRateLimit,
 } from "@/backend/limits/rate-limit";
@@ -32,6 +33,7 @@ export {
   nativeRefreshEnabled,
   readNativeSessionHandle,
   refreshNativeSession,
+  rememberNativeSessionEmail,
 } from "@/backend/integrations/remnashop/native-cabinet-session";
 
 export {

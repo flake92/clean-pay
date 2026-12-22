@@ -5,7 +5,8 @@ import { isPublicPath } from "@/shared/edge/proxy-route-policy";
 const d = vi.hoisted(() => ({ gate:vi.fn(), source:vi.fn(), handle:vi.fn(), session:vi.fn(), fetch:vi.fn() }));
 vi.mock("@/app/_composition/remnashop-v1-runtime",()=>({
   getEnv:()=>({publicAppUrl:"https://app.test"}),
-  nativeSessionEnabled:d.gate,
+  nativeCabinetReadSessionEnabled:d.gate,
+  nativeFeatureEnabled:(env:Record<string,string|undefined>,name:string)=>env["CLEAN_PAY_V1_"+name]==="true",
   readNativeSessionHandle:d.handle,
   loadNativeSession:d.session,
   nativeOrigin:()=>new URL("https://stock.test"),

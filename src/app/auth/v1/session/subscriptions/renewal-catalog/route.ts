@@ -12,6 +12,7 @@ import {
   readNativeSessionHandle,
   ServiceError,
   validateRequestSource,
+  nativeFeatureEnabled,
 } from "@/app/_composition/remnashop-v1-runtime";
 import { baseCatalog } from "../../catalog/schema";
 
@@ -29,8 +30,8 @@ async function readBoundedJson(response: Response) {
 }
 
 export async function POST(request: Request) {
-  if (!nativeCabinetReadSessionEnabled() || process.env.CLEAN_PAY_V1_RENEWAL_QUOTE !== "true"
-    || process.env.CLEAN_PAY_V1_RENEWAL_CATALOG !== "true") return reply(404);
+  if (!nativeCabinetReadSessionEnabled() || !nativeFeatureEnabled(process.env, "RENEWAL_QUOTE")
+    || !nativeFeatureEnabled(process.env, "RENEWAL_CATALOG")) return reply(404);
   if (!validateRequestSource({ headers: request.headers, trustedAppUrl: getEnv().publicAppUrl }).ok) return reply(403);
   const handle = readNativeSessionHandle(request);
   if (!handle) return reply(401);
@@ -48,7 +49,7 @@ export async function POST(request: Request) {
     if (!session) return reply(401);
     const stillCurrent = async () => {
       const current = await loadNativeSession(origin, handle);
-      return current?.accessToken === session.accessToken && current.userId === session.userId
+      return current?.userId === session.userId
         && current.canonicalEmail === session.canonicalEmail;
     };
     await assertRateLimit({ action: "v1_renewal_catalog", sessionId: String(session.userId), limit: 20, windowSeconds: 60 });

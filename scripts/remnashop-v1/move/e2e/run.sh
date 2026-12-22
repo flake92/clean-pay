@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# The whole move of docs/remnashop-1.2-move.ru.md on a throwaway machine: the fork's
+# database, a real Remnawave 3.x, the released RemnaShop 1.2 and CleanPay's deploy.sh.
+# Uses fixed container names and rewrites deploy/prod/.env: never run it on a server.
+set -Eeuo pipefail
+[[ ${CI:-} == true ]] || { echo "run.sh is for a disposable CI machine only" >&2; exit 1; }
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+root=$(cd -- "$here/../../../.." && pwd)
+work=${WORK_DIR:?}; fork=${FORK_SOURCE:?}; stock=${STOCK_SOURCE:?}
+image=ghcr.io/remnashop/remnashop:v1.2.1@sha256:06083bc8a55d729f3121264fbf0a30756e41e150b14ebbb479aad3876ce0338b
+say() { printf '\n==== %s\n' "$*"; }
+secret() { openssl rand -hex 24; }
+failed() {
+  say "FAILED, last lines of every container"
+  for name in $(docker ps -a --format '{{.Names}}'); do printf '\n--- %s\n' "$name"; docker logs --tail 40 "$name" 2>&1 | cut -c1-400; done
+}
+trap failed ERR
+mkdir -p "$work/edge" "$work/v1/logs" "$work/v1/backups"
+
+say "Certificate and stand-ins"
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=rehearsal" -keyout "$work/edge/tls.key" -out "$work/edge/tls.crt" \
+  -addext "subjectAltName=DNS:api.yookassa.ru,DNS:shop.ci.clean-pay.dev,DNS:pay.ci.clean-pay.dev" 2>/dev/null
+chmod 644 "$work/edge/tls.key"; cp "$here/edge.mjs" "$work/edge/"; cp "$here/docker-compose.panel.yml" "$work/"
+webhook_secret=$(secret)$(secret)
+curl -fsSL https://raw.githubusercontent.com/remnawave/backend/3.4.11/.env.sample -o "$work/panel.env"
+sed -i "s/^APP_SECRET=.*/APP_SECRET=$(secret)$(secret)/; s/^SUB_PUBLIC_DOMAIN=.*/SUB_PUBLIC_DOMAIN=subscription.ci.clean-pay.dev/
+  s/^PANEL_DOMAIN=.*/PANEL_DOMAIN=panel.ci.clean-pay.dev/; s/^WEBHOOK_ENABLED=.*/WEBHOOK_ENABLED=true/
+  s|^WEBHOOK_URL=.*|WEBHOOK_URL=https://shop.ci.clean-pay.dev/api/v1/remnawave|; s/^WEBHOOK_SECRET_HEADER=.*/WEBHOOK_SECRET_HEADER=$webhook_secret/" "$work/panel.env"
+echo "NODE_EXTRA_CA_CERTS=/edge/tls.crt" >>"$work/panel.env"
+docker compose -f "$work/docker-compose.panel.yml" up -d --wait --quiet-pull
+PANEL_TOKEN=$(node "$here/panel.mjs" setup); export PANEL_TOKEN
+
+say "Old shop: the fork's own database at revision 0064"
+docker build -q -t remnashop-fork:rehearsal "$fork"
+cp "$fork/docker-compose.prod.external.yml" "$fork/docker-compose.yml"
+sed -i 's|^  image: ghcr.io/.*|  image: remnashop-fork:rehearsal|' "$fork/docker-compose.yml"
+mkdir -p "$fork/logs" "$fork/assets" "$fork/backups"; chmod 777 "$fork/logs" "$fork/assets" "$fork/backups"
+crypt=$(openssl rand -base64 32 | tr '+/' '-_'); jwt=$(secret); database=$(secret); redis=$(secret)
+cat >"$fork/.env" <<ENV
+TASKIQ_DEPLOYMENT_ID=rehearsal
+APP_DOMAIN=shop.ci.clean-pay.dev
+APP_CRYPT_KEY=$crypt
+APP_JWT_SECRET=$jwt
+APP_API_KEY=$(secret)
+APP_AUTH_SERVICE_KEY=$(secret)
+BOT_TOKEN=123456:$(openssl rand -hex 17)a
+BOT_SECRET_TOKEN=$(secret)
+BOT_OWNER_ID=1000
+BOT_SUPPORT_USERNAME=support
+REMNAWAVE_HOST=remnawave
+REMNAWAVE_TOKEN=$PANEL_TOKEN
+REMNAWAVE_WEBHOOK_SECRET=$webhook_secret
+DATABASE_PASSWORD=$database
+REDIS_PASSWORD=$redis
+ENV
+(cd "$fork" && docker compose up -d --wait --quiet-pull remnashop-db remnashop-redis \
+  && docker compose run --rm --no-deps --entrypoint ./docker-migrate.sh remnashop-migration)
+docker exec -i remnashop-db psql -Xq -v ON_ERROR_STOP=1 -U remnashop -d remnashop <"$here/../fixture-0064.sql"
+original() { docker exec remnashop-db pg_dump -U remnashop -d remnashop | grep -vE '^.(un)?restrict' | sha256sum; }
+before=$(original)
+
+say "The move, step by step as in the instructions"
+cp "$stock/docker-compose.prod.external.yml" "$work/v1/docker-compose.yml"
+sed -i "s|image: ghcr.io/remnashop/remnashop:latest\$|image: $image|" "$work/v1/docker-compose.yml"
+# Taken from the instructions themselves, so that they stay correct.
+# shellcheck disable=SC2016 # Markdown fences, not a command substitution.
+sed -n '/^   ```yaml$/,/^   ```$/p' "$root/docs/remnashop-1.2-move.ru.md" | sed '1d;$d;s/^   //' >"$work/v1/docker-compose.override.yml"
+grep -q 'external: true' "$work/v1/docker-compose.override.yml"
+proxy=$(openssl rand -hex 32)
+cat >"$work/v1/.env" <<ENV
+APP_DOMAIN=shop.ci.clean-pay.dev
+APP_CRYPT_KEY=$crypt
+APP_JWT_SECRET=$jwt
+BOT_OWNER_ID=1000
+CABINET_DOMAIN=pay.ci.clean-pay.dev
+CABINET_PROXY_SECRET=$proxy
+REMNAWAVE_HOST=remnawave
+REMNAWAVE_TOKEN=$PANEL_TOKEN
+REMNAWAVE_WEBHOOK_SECRET=$webhook_secret
+DATABASE_NAME=remnashop_v1
+DATABASE_PASSWORD=$database
+REDIS_NAME=1
+REDIS_PASSWORD=$redis
+SSL_CERT_FILE=/opt/remnashop/logs/ca.crt
+ENV
+cp "$work/edge/tls.crt" "$work/v1/logs/ca.crt"; chmod -R a+rwX "$work/v1/logs" "$work/v1/backups"
+move="$here/../move.sh"
+MOVE_DB_CONTAINER=remnashop-db "$move" check
+docker network connect --alias remnashop-db remnawave-network remnashop-db
+docker network connect --alias remnashop-redis remnawave-network remnashop-redis
+MOVE_DB_CONTAINER=remnashop-db MOVE_STACK_DIR="$work/v1" MOVE_BACKUP_DIR="$work/move-backups" "$move" run
+# The dashboard's mail form writes this row; the bot needs a real token, so it stays off.
+docker exec -i remnashop-db psql -Xq -v ON_ERROR_STOP=1 -U remnashop -d remnashop_v1 -c \
+  "INSERT INTO email_settings (id, host, port, security, from_address, rate_per_minute) VALUES (1, 'edge', 2525, 'NONE', 'shop@example.test', 60)"
+(cd "$work/v1" && docker compose up -d --no-deps --wait --quiet-pull remnashop remnashop-worker remnashop-scheduler)
+
+say "CleanPay through its own deploy.sh"
+cd "$root"
+node tests/fixtures/write-synthetic-production-env.mjs deploy/prod/.env
+sed -i "s|^CLEAN_PAY_REMNASHOP_API=.*|CLEAN_PAY_REMNASHOP_API=v1|; s|^CLEAN_PAY_V1_API_ORIGIN=.*|CLEAN_PAY_V1_API_ORIGIN=https://shop.ci.clean-pay.dev|
+  s|^CLEAN_PAY_V1_PROXY_SECRET=.*|CLEAN_PAY_V1_PROXY_SECRET=$proxy|" deploy/prod/.env
+# Only the rehearsal's private certificate authority is added to the container.
+cp "$work/edge/tls.crt" "$work/ca.crt"
+sed -i "s|^      CLEAN_PAY_RUNTIME_ROLE: application\$|&\n      NODE_EXTRA_CA_CERTS: /rehearsal-ca.crt|
+  0,/^    ports:\$/s||    volumes:\n      - $work/ca.crt:/rehearsal-ca.crt:ro\n    ports:|" deploy/prod/docker-compose.yml
+sudo sysctl -qw vm.overcommit_memory=1
+echo "127.0.0.1 pay.ci.clean-pay.dev" | sudo tee -a /etc/hosts >/dev/null
+CURL_CA_BUNDLE="$work/edge/tls.crt" ./deploy.sh up
+clean_db=$(docker ps --filter label=com.docker.compose.project=clean-pay-prod --filter label=com.docker.compose.service=postgres --format '{{.Names}}')
+CLEANPAY_DB_CONTAINER=$clean_db CLEANPAY_DB_USER=clean_pay_bootstrap MOVE_DB_CONTAINER=remnashop-db "$move" accounts
+
+say "A customer's path"
+node "$here/journey.mjs"
+
+say "The original database is untouched"
+[[ $(original) == "$before" ]]
+echo "ok   same content as before the move"

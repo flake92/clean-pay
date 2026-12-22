@@ -53,7 +53,7 @@ it.each(["foreign", "expired", "replayed"])("never adopts an incoming %s attempt
   expect(String(url)).toBe("https://native.test/api/v1/auth/email/code");
   expect(options.headers).toEqual({"content-type":"application/json"});
   expect(options.redirect).toBe("error");
-  expect(JSON.parse(options.body)).toEqual({email:"first.last+tag@googlemail.com"});
+  expect(JSON.parse(options.body)).toEqual({email:"first.last+tag@googlemail.com",locale:"ru"});
   expect(assertRateLimit).toHaveBeenCalledTimes(2);
 });
 it("does not register an attempt on provider refusal", async () => {
@@ -101,7 +101,7 @@ it("sends a signed unique referral only once in the stock OTP request body",asyn
   const signed=createReferralAttributionValue("NATIVEFIXTURE");
   const result=await post(undefined,{cookie:"other=irrelevant; "+referralAttributionCookieName+"="+signed});
   expect(result.status).toBe(204);
-  expect(referralBody()).toEqual({email:"first.last+tag@googlemail.com",ref:"NATIVEFIXTURE"});
+  expect(referralBody()).toEqual({email:"first.last+tag@googlemail.com",locale:"ru",ref:"NATIVEFIXTURE"});
   expect(fetchMock.mock.calls[0][1].headers).toEqual({"content-type":"application/json"});
   expect(fetchMock).toHaveBeenCalledOnce();
 });

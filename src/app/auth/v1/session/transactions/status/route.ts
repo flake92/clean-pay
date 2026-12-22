@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
   cancelUpstreamResponseBody, credentialedFetch, getEnv, loadNativeSession,
-  nativeOrigin, nativeSessionEnabled, readBoundedResponseText, readNativeSessionHandle,
+  nativeOrigin, nativeCabinetReadSessionEnabled, readBoundedResponseText, readNativeSessionHandle,
   validateRequestSource,
+  nativeFeatureEnabled,
 } from "@/app/_composition/remnashop-v1-runtime";
 
 const privateHeaders = { "cache-control": "no-store" };
@@ -21,7 +22,7 @@ const ownStatus = z.object({
 
 export async function POST(request: Request) {
   // Read only. Never invoke the upstream check-payment action (which can settle an order).
-  if (!nativeSessionEnabled() || process.env.CLEAN_PAY_V1_PAYMENT_HISTORY !== "true") return empty(404);
+  if (!nativeCabinetReadSessionEnabled() || !nativeFeatureEnabled(process.env, "PAYMENT_HISTORY")) return empty(404);
   if (!validateRequestSource({headers: request.headers, trustedAppUrl: getEnv().publicAppUrl}).ok) return empty(403);
   const handle = readNativeSessionHandle(request);
   if (!handle) return empty(401);
@@ -56,7 +57,7 @@ export async function POST(request: Request) {
     } catch { return empty(502); }
     if (!decoded.success || decoded.data.id !== transactionId) return empty(502);
     const after = await loadNativeSession(origin,handle);
-    if (!after || after.accessToken !== session.accessToken || after.userId !== session.userId
+    if (!after || after.userId !== session.userId
       || after.canonicalEmail !== session.canonicalEmail) return empty(401);
     return NextResponse.json(decoded.data,{headers: privateHeaders});
   } catch {

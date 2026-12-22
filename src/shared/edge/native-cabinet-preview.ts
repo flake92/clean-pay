@@ -1,3 +1,5 @@
+import { remnashopV1Enabled } from "./remnashop-v1-mode";
+
 const stagingAppOrigin = "https://pay.ci.clean-pay.dev";
 const stagingUpstreamOrigin = "https://remnashop-cabinet.test:8443";
 type NativeCabinetEnvironment = Readonly<Record<string, string | undefined>>;
@@ -16,8 +18,8 @@ export function isolatedReleaseCabinetEnabled(env: NativeCabinetEnvironment) {
 }
 
 export function nativeEmailCodeEnabled(env: NativeCabinetEnvironment) {
-  return env.CLEAN_PAY_V1_REQUEST_CODE === "true"
-    && (env.NODE_ENV !== "production" || isolatedReleaseCabinetEnabled(env));
+  return remnashopV1Enabled(env) || (env.CLEAN_PAY_V1_REQUEST_CODE === "true"
+    && (env.NODE_ENV !== "production" || isolatedReleaseCabinetEnabled(env)));
 }
 
 export function nativeCabinetPreviewEnabled(env: Readonly<Record<string, string | undefined>>) {

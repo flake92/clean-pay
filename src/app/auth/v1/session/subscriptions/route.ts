@@ -10,6 +10,7 @@ import {
   nativeCabinetReadSessionEnabled,
   readNativeSessionHandle,
   validateRequestSource,
+  nativeFeatureEnabled,
 } from "@/app/_composition/remnashop-v1-runtime";
 
 const secureHeaders = { "cache-control": "no-store" };
@@ -40,7 +41,7 @@ const reply = (status: number) => new NextResponse(null, { status, headers: secu
 // New path only: deliberately no legacy "current" selection, device write,
 // connect URL, signature, plan entitlement decision, or implicit refresh.
 export async function POST(request: Request) {
-  if (!nativeCabinetReadSessionEnabled() || process.env.CLEAN_PAY_V1_SUBSCRIPTION_LIST !== "true") return reply(404);
+  if (!nativeCabinetReadSessionEnabled() || !nativeFeatureEnabled(process.env, "SUBSCRIPTION_LIST")) return reply(404);
   if (!validateRequestSource({ headers: request.headers, trustedAppUrl: getEnv().publicAppUrl }).ok) return reply(403);
   const handle = readNativeSessionHandle(request);
   if (!handle) return reply(401);
@@ -58,12 +59,12 @@ export async function POST(request: Request) {
     }
     let decoded;
     try {
-      const schema = process.env.CLEAN_PAY_V1_SUBSCRIPTION_GRACE_LIMITS === "true" ? entitlementList : subscriptionList;
+      const schema = nativeFeatureEnabled(process.env, "SUBSCRIPTION_GRACE_LIMITS") ? entitlementList : subscriptionList;
       decoded = schema.safeParse(JSON.parse(await readBoundedResponseText(upstream, { maxBytes: 65536 })));
     } catch { return reply(502); }
     if (!decoded.success) return reply(502);
     const after = await loadNativeSession(origin, handle);
-    if (!after || after.accessToken !== session.accessToken || after.userId !== session.userId
+    if (!after || after.userId !== session.userId
       || after.canonicalEmail !== session.canonicalEmail) return reply(401);
     return NextResponse.json(decoded.data, { headers: secureHeaders });
   } catch {
