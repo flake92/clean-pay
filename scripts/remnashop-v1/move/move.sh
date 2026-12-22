@@ -20,7 +20,7 @@ for name in "$source_db" "$target_db" "$db_user"; do
   [[ $name =~ ^[a-z_][a-z0-9_]{0,50}$ ]] || fail "unsupported name: $name"
 done
 [[ $source_db != "$target_db" && $source_db != "$check_db" ]] || fail "the target must differ from the original"
-[[ $accept =~ ^[a-z_,]*$ ]] || fail "MOVE_ACCEPT is a comma separated list of codes"
+[[ $accept =~ ^[a-z0-9_:,]*$ ]] || fail "MOVE_ACCEPT is a comma separated list of codes or code:id"
 
 in_db() { docker exec -i "$db_container" "$@"; }
 query() { in_db psql -XAtq -v ON_ERROR_STOP=1 -U "$db_user" -d "$1" -c "$2"; }

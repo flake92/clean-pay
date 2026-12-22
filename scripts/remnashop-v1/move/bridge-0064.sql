@@ -3,7 +3,7 @@
 -- One transaction: it either finishes or leaves the copy unchanged.
 --
 -- SET bridge.database = '<name of the copy>'   required, guards the original
--- SET bridge.accept   = 'code,code'            reviewed findings to carry on with
+-- SET bridge.accept   = 'code,code:id'         reviewed findings to carry on with: all of a code, or one row
 BEGIN;
 SET LOCAL lock_timeout = '10s';
 SET LOCAL search_path = public, pg_catalog;
@@ -53,12 +53,28 @@ CREATE FUNCTION remnashop_fork_archive.usable(address text) RETURNS boolean LANG
   FROM (SELECT lower(btrim(address)) AS a) x
 $$;
 
+-- Days earned and not given: they wait for the customer to buy a plan, or the panel could not even be
+-- connected to, so the request never reached it. In 1.2 such days wait on the bonus balance: finish-1.2.sql puts them there.
+CREATE VIEW remnashop_fork_archive.waiting_days AS
+SELECT * FROM remnashop_fork_archive.referral_rewards WHERE type = 'EXTRA_DAYS' AND NOT is_issued
+  AND (state IN ('PENDING', 'RETRY_WAITING') OR state = 'MANUAL_REQUIRED'
+    AND last_error IN ('EXTRA_DAYS_AMBIGUOUS_CONNECTERROR', 'EXTRA_DAYS_AMBIGUOUS_CONNECTTIMEOUT'));
+
 -- 2. Everything the stock transfer would lose, misread or turn into money.
 CREATE TABLE remnashop_fork_archive.findings (code text NOT NULL, ref text NOT NULL, user_id integer, detail text NOT NULL);
 
 INSERT INTO remnashop_fork_archive.findings
 SELECT 'undelivered_payment', 'transaction ' || id, user_id, format('%s, delivery %s', status, fulfillment_status)
 FROM transactions WHERE fulfillment_status IN ('PROCESSING', 'MANUAL_REQUIRED')
+  AND fulfillment_last_error IS DISTINCT FROM 'LEGACY_COMPLETED_WITHOUT_PROOF'
+UNION ALL
+-- The fork's update 0049 put this mark on every payment made before it, delivered or not.
+-- Name only those whose customer never had a subscription as long as the paid term.
+SELECT 'old_payment', 'transaction ' || t.id, t.user_id, format('%s, no subscription covers the paid term', t.status)
+FROM transactions t WHERE t.fulfillment_last_error = 'LEGACY_COMPLETED_WITHOUT_PROOF' AND t.fulfillment_status = 'MANUAL_REQUIRED'
+  AND NOT EXISTS (SELECT FROM subscriptions s WHERE s.user_id = t.user_id
+    AND (coalesce((t.plan_snapshot ->> 'duration')::integer, 0) <= 0
+      OR s.expire_at >= t.created_at + make_interval(days => (t.plan_snapshot ->> 'duration')::integer - 1)))
 UNION ALL
 SELECT 'unsettled_operation', 'payment_operation ' || id, user_id, status
 FROM payment_operations WHERE status <> 'SUCCEEDED'
@@ -69,6 +85,10 @@ FROM transactions WHERE status = 'PENDING' AND created_at > now() - interval '24
 UNION ALL
 SELECT 'owed_reward', 'referral_reward ' || id, user_id, state::text
 FROM referral_rewards WHERE state NOT IN ('ISSUED', 'SUPERSEDED')
+  AND id NOT IN (SELECT id FROM remnashop_fork_archive.waiting_days)
+UNION ALL
+SELECT 'waiting_reward', 'referral_reward ' || id, user_id, amount || ' days'
+FROM remnashop_fork_archive.waiting_days
 UNION ALL
 -- 1.2 keeps one account per mailbox; the others would lose their sign-in.
 SELECT 'shared_mailbox', 'user ' || u.id, u.id, 'same mailbox as another account'
@@ -88,17 +108,27 @@ UNION ALL
 SELECT 'long_referral_code', 'user ' || id, id, 'longer than 16: a new code will be issued'
 FROM users WHERE length(referral_code) > 16 AND merged_into_user_id IS NULL
 UNION ALL
+-- They could not sign in to the old shop either; the subscription itself keeps working.
 SELECT 'no_sign_in', 'user ' || u.id, u.id, 'has a live subscription but neither Telegram nor an e-mail'
 FROM users u JOIN subscriptions s ON s.id = u.current_subscription_id AND s.status IN ('ACTIVE', 'LIMITED', 'DISABLED')
 WHERE u.telegram_id IS NULL AND u.email IS NULL AND u.merged_into_user_id IS NULL;
 
 DO $$
-DECLARE summary text;
+DECLARE
+  summary text;
+  r record;
+  -- The move loses nothing here: worth knowing, not worth stopping for.
+  noted CONSTANT text[] := ARRAY['old_payment', 'waiting_reward', 'no_sign_in'];
+  accepted CONSTANT text[] := string_to_array(replace(coalesce(current_setting('bridge.accept', true), ''), ' ', ''), ',');
 BEGIN
+  FOR r IN SELECT code, count(*) AS n, left(string_agg(ref, ', ' ORDER BY ref), 300) AS refs
+           FROM remnashop_fork_archive.findings WHERE code = ANY (noted) GROUP BY code ORDER BY code LOOP
+    RAISE NOTICE 'note %: % (%)', r.code, r.n, r.refs;
+  END LOOP;
   SELECT string_agg(line, E'\n' ORDER BY line) INTO summary FROM (
     SELECT format('  %s: %s (%s)', code, count(*), left(string_agg(ref, ', ' ORDER BY ref), 300)) AS line
     FROM remnashop_fork_archive.findings
-    WHERE NOT code = ANY (string_to_array(replace(coalesce(current_setting('bridge.accept', true), ''), ' ', ''), ','))
+    WHERE NOT code = ANY (noted) AND NOT code = ANY (accepted) AND NOT code || ':' || split_part(ref, ' ', 2) = ANY (accepted)
     GROUP BY code) f;
   IF summary IS NOT NULL THEN
     RAISE EXCEPTION E'BRIDGE_BLOCKED\n%', summary

@@ -23,6 +23,19 @@ WHERE old.id = users.id AND users.telegram_id IS NULL AND NOT old.email_news_ena
 INSERT INTO cabinet_auth_settings (id, email_enabled, telegram_enabled, telegram_deeplink_enabled, restrict_email_domains)
 SELECT 1, true, true, true, false WHERE NOT EXISTS (SELECT FROM cabinet_auth_settings);
 
+-- Days earned but still waiting for a paid plan: 1.2 skips such rewards, though its bonus balance
+-- works the same way, the customer adds the days to a plan once there is one.
+WITH moved AS (
+  INSERT INTO referral_rewards (id, referral_id, referrer_id, payment_key, type, amount, created_at, updated_at)
+  SELECT o.id, o.referral_id, o.user_id, 'legacy:' || o.id, 'EXTRA_DAYS', o.amount, o.created_at, o.updated_at
+  FROM remnashop_fork_archive.waiting_days o JOIN users u ON u.id = o.user_id JOIN referrals r ON r.id = o.referral_id
+  WHERE NOT EXISTS (SELECT FROM referral_rewards n WHERE n.id = o.id)
+  RETURNING referrer_id, amount
+)
+UPDATE users SET bonus_days = bonus_days + m.days
+FROM (SELECT referrer_id, sum(amount)::integer AS days FROM moved GROUP BY referrer_id) m WHERE users.id = m.referrer_id;
+SELECT setval(pg_get_serial_sequence('referral_rewards', 'id'), coalesce(max(id), 0) + 1, false) FROM referral_rewards;
+
 DROP TABLE IF EXISTS remnashop_fork_archive.verification;
 CREATE TABLE remnashop_fork_archive.verification (severity text NOT NULL, code text NOT NULL, ref text NOT NULL);
 INSERT INTO remnashop_fork_archive.verification
@@ -76,6 +89,10 @@ SELECT 'error', 'referral_lost', 'referral ' || o.id
 FROM remnashop_fork_archive.referrals o
 LEFT JOIN referrals n ON n.id = o.id AND n.referrer_id = o.referrer_id AND n.referred_id = o.referred_id
 WHERE n.id IS NULL
+UNION ALL
+SELECT 'error', 'waiting_days_lost', format('user %s: %s days instead of %s', o.user_id, coalesce(n.bonus_days, 0), o.days)
+FROM (SELECT user_id, sum(amount) AS days FROM remnashop_fork_archive.waiting_days GROUP BY user_id) o
+LEFT JOIN users n ON n.id = o.user_id WHERE coalesce(n.bonus_days, 0) <> o.days
 UNION ALL
 -- A period without a price in the shop's main currency becomes free there.
 SELECT 'error', 'price_became_zero', format('plan %s, %s days', d.plan_id, d.days)

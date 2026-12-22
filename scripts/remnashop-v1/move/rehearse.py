@@ -121,12 +121,35 @@ async def main(source: str) -> None:
     db = await move(source, extra=paid, accept="undelivered_payment")
     assert await db.fetchval("SELECT count(*) FROM remnashop_fork_archive.findings") == 1
     await db.close()
+    # One reviewed payment opens the way for itself alone.
+    await (await move(source, extra=paid, accept="undelivered_payment:2")).close()
+    await refused(source, "undelivered_payment: 1", extra=paid, accept="undelivered_payment:1")
+    # The fork's own mark on payments made before its update 0049, and days waiting for a paid plan.
+    old = paid.replace("'X' WHERE id = 2", "'LEGACY_COMPLETED_WITHOUT_PROOF' WHERE id IN (1, 2)")
+    old += "UPDATE subscriptions SET expire_at = now() - interval '15 days' WHERE id = 2;"
+    waits = ("UPDATE referral_rewards SET state = 'RETRY_WAITING', is_issued = false, issued_at = NULL, next_attempt_at = now(),"
+             " source_transaction_id = 2, origin_referral_id = 1, level = 'FIRST', accrual_strategy_snapshot = 'ON_FIRST_PAYMENT',"
+             " accrual_strategy = 'ON_FIRST_PAYMENT', reward_strategy = 'AMOUNT', config_value = 5;")
+    db = await move(source, extra=old + waits)
+    notes = [tuple(row) for row in await db.fetch("SELECT code, ref FROM remnashop_fork_archive.findings ORDER BY 1")]
+    assert notes == [("old_payment", "transaction 2"), ("waiting_reward", "referral_reward 1")], notes
+    assert await db.fetchval("SELECT bonus_days FROM users WHERE id = 2") == 5
+    assert await db.fetchval("SELECT amount FROM referral_rewards WHERE id = 1 AND referrer_id = 2") == 5
+    assert await db.fetchval("SELECT nextval(pg_get_serial_sequence('referral_rewards', 'id'))") == 2
+    await db.close()
+    unreached = "UPDATE referral_rewards SET state = 'MANUAL_REQUIRED', is_issued = false, issued_at = NULL, last_error = '%s';"
+    db = await move(source, extra=unreached % "EXTRA_DAYS_AMBIGUOUS_CONNECTTIMEOUT")
+    assert await db.fetchval("SELECT bonus_days FROM users WHERE id = 2") == 5
+    await db.close()
+    await refused(source, "owed_reward", extra=unreached % "EXTRA_DAYS_AMBIGUOUS_READTIMEOUT")
     await refused(source, "open_order", extra="UPDATE transactions SET created_at = now() WHERE id = 4;")
     await refused(source, "owed_reward", extra="UPDATE referral_rewards SET state = 'MANUAL_REQUIRED', is_issued = false, issued_at = NULL;")
     await refused(source, "shared_mailbox: 2", extra="UPDATE users SET email = 'g.leb@gmail.com' WHERE id = 5; UPDATE users SET email = 'gleb+x@googlemail.com' WHERE id = 3;")
     await refused(source, "unusable_email: 1", extra="UPDATE users SET email = 'gleb@shop.local' WHERE id = 5;")
     await refused(source, "gift_without_plan", extra="UPDATE promocodes SET plan_snapshot = plan_snapshot || '{\"id\": 99}' WHERE id = 1;")
-    await refused(source, "no_sign_in", extra="UPDATE users SET email = NULL, is_email_verified = false WHERE id = 3;")
+    db = await move(source, extra="UPDATE users SET email = NULL, is_email_verified = false WHERE id = 3;")
+    assert await db.fetchval("SELECT code FROM remnashop_fork_archive.findings") == "no_sign_in"
+    await db.close()
     await refused(source, "live_subscription_lost", index=panel(without="shortboris"))
     await refused(source, "price_became_zero", extra="DELETE FROM plan_prices WHERE id = 1;")
     await refused(source, "not the stock 0046 structure", extra="ALTER TABLE users ADD COLUMN surprise integer;")
