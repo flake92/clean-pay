@@ -175,6 +175,24 @@ async function replace(key: string, before: string, after: string) {
   return result === 1;
 }
 
+/** After the customer links or removes an address, support chat must see the new one. */
+export async function rememberNativeSessionEmail(origin: URL, handle: string, canonicalEmail: string | null) {
+  const key = recordKey(handle);
+  // A few tries: the token may be rotating at this very moment.
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const current = await redisCommand(["GET", key]);
+    if (typeof current !== "string") return false;
+    if (!current.startsWith("refreshing:")) {
+      const record = decode(current, key, origin);
+      if (!record) return false;
+      if (record.canonicalEmail === canonicalEmail) return true;
+      if (await replace(key, current, encode({ ...record, canonicalEmail }, key, origin))) return true;
+    }
+    await pause(100);
+  }
+  return false;
+}
+
 export async function refreshNativeSession(origin: URL, handle: string) {
   if (!/^[a-f0-9]{64}$/u.test(handle)) return "missing";
   const key = recordKey(handle);

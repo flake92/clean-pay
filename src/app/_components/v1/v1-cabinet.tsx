@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { Button, InputText } from "@/frontend/components/sakai/form-foundation";
 import { callV1, dateText, money, period, reason } from "./v1-api";
+import { V1Account } from "./v1-account";
+import { Card } from "./v1-card";
 import { FormMessage } from "./v1-message";
 import { V1Purchase, type Purchase } from "./v1-purchase";
 
@@ -29,17 +31,6 @@ const orderStatuses: Record<string, string> = {
 };
 const orderTypes: Record<string, string> = { NEW: "Покупка", RENEW: "Продление", CHANGE: "Смена тарифа" };
 const gigabytes = (bytes: number) => (bytes / 1024 ** 3).toLocaleString("ru-RU", { maximumFractionDigits: 1 });
-
-function Card({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
-  return (
-    <section className="surface-card border-round p-4 flex flex-column gap-3" aria-label={title}>
-      <div className="flex justify-content-between align-items-center gap-3">
-        <h2 className="text-xl m-0">{title}</h2>{action}
-      </div>
-      {children}
-    </section>
-  );
-}
 
 function Devices({ subscriptionId }: { subscriptionId: number }) {
   const [devices, setDevices] = useState<Device[] | null>(null);
@@ -168,10 +159,10 @@ function Promocode({ subscriptions, onDone }: { subscriptions: Subscription[]; o
   );
 }
 
-export function V1Cabinet({ inviteBase }: { inviteBase: string }) {
+export function V1Cabinet({ inviteBase, planCode = null }: { inviteBase: string; planCode?: string | null }) {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [failed, setFailed] = useState(false);
-  const [purchase, setPurchase] = useState<Purchase | null>(null);
+  const [purchase, setPurchase] = useState<Purchase | null>(planCode ? { type: "NEW", planCode } : null);
   const [notice, setNotice] = useState("");
 
   const load = useCallback(async () => {
@@ -203,7 +194,10 @@ export function V1Cabinet({ inviteBase }: { inviteBase: string }) {
     ) : <p role="status">Загружаем кабинет…</p>;
   }
   if (purchase) {
-    return <V1Purchase purchase={purchase} email={overview.profile.email} onClose={() => { setPurchase(null); void load(); }} />;
+    return <V1Purchase purchase={purchase} email={overview.profile.email} onClose={() => {
+      setPurchase(null); void load();
+      if (planCode) window.history.replaceState(null, "", "/cabinet"); // a reload must not reopen the plan
+    }} />;
   }
   const { subscriptions, orders, referral, trial } = overview;
   return (
@@ -231,6 +225,7 @@ export function V1Cabinet({ inviteBase }: { inviteBase: string }) {
           <span className="text-600">Баллы: {Number(referral.points)}. Бонусные дни: {referral.bonus_days}.</span>
         </Card>
       ) : null}
+      <V1Account name={overview.profile.name ?? ""} onChanged={load} />
       <Card title="Платежи">
         {orders === null ? <p className="m-0">Не удалось загрузить платежи.</p> : orders.length === 0 ? <p className="m-0 text-600">Платежей пока нет.</p> : (
           <ul className="list-none p-0 m-0 flex flex-column gap-3">

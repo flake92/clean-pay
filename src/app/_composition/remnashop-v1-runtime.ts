@@ -33,6 +33,7 @@ export {
   nativeRefreshEnabled,
   readNativeSessionHandle,
   refreshNativeSession,
+  rememberNativeSessionEmail,
 } from "@/backend/integrations/remnashop/native-cabinet-session";
 
 export {

@@ -6,7 +6,7 @@ import { Button, InputText } from "@/frontend/components/sakai/form-foundation";
 import { callV1, money, period, reason } from "./v1-api";
 import { FormMessage } from "./v1-message";
 
-export type Purchase = { type: "NEW" } | { type: "RENEW"; subscriptionId: number } | { type: "CHANGE"; subscriptionId: number; planId: number };
+export type Purchase = { type: "NEW"; planCode?: string } | { type: "RENEW"; subscriptionId: number } | { type: "CHANGE"; subscriptionId: number; planId: number };
 type Price = { currency: string; price: string; discounted_price: string | null };
 type Plan = { id: number; name: string; durations: { days: number; prices: Price[] }[] };
 type Method = { gateway_type: string; currency: string; method: string | null; name: string; requires_email: boolean; is_recommended: boolean };
@@ -33,7 +33,9 @@ export function V1Purchase({ purchase, email, onClose }: { purchase: Purchase; e
     void Promise.all([
       purchase.type === "RENEW"
         ? callV1<{ items: Plan[] }>("/auth/v1/session/subscriptions/renewal-catalog", { subscription_id: purchase.subscriptionId })
-        : callV1<{ items: Plan[] }>("/auth/v1/session/catalog", null),
+        : purchase.type === "NEW" && purchase.planCode
+          ? callV1<{ items: Plan[] }>("/auth/v1/session/catalog/plan", { code: purchase.planCode })
+          : callV1<{ items: Plan[] }>("/auth/v1/session/catalog", null),
       callV1<{ items: Method[] }>("/auth/v1/session/checkout/methods"),
     ]).then(([catalog, list]) => {
       if (!current) return;
@@ -51,6 +53,7 @@ export function V1Purchase({ purchase, email, onClose }: { purchase: Purchase; e
       purchase_type: purchase.type, plan_id: next.plan.id, duration_days: next.days, currency: pay.currency,
       gateway_type: pay.gateway_type, payment_method: pay.method,
       subscription_id: purchase.type === "NEW" ? null : purchase.subscriptionId,
+      ...(purchase.type === "NEW" && purchase.planCode ? { plan_code: purchase.planCode } : {}),
     };
     const result = await callV1<Quote & { outcome?: string }>("/auth/v1/session/checkout/quote", selection);
     if (ticket !== request.current) return; // the customer has already chosen something else

@@ -25,7 +25,10 @@ export const checkoutSelection = z.object({
   gateway_type: code,
   payment_method: code.nullable(),
   subscription_id: id.nullable(),
-}).strict().refine(value => (value.purchase_type === "NEW") === (value.subscription_id === null));
+  // A plan sold only by link is accepted only together with its code.
+  plan_code: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/u).optional(),
+}).strict().refine(value => (value.purchase_type === "NEW") === (value.subscription_id === null)
+  && (value.plan_code === undefined || value.purchase_type === "NEW"));
 export type CheckoutSelection = z.infer<typeof checkoutSelection>;
 
 export const checkoutOrder = z.object({
@@ -37,7 +40,7 @@ export const checkoutOrder = z.object({
 }).strict();
 export type CheckoutOrder = z.infer<typeof checkoutOrder>;
 
-export type NativeSend = (path: string, init: { method: "GET" | "POST" | "DELETE"; body?: object; timeoutMs: number }) => Promise<Response>;
+export type NativeSend = (path: string, init: { method: "GET" | "POST" | "PATCH" | "DELETE"; body?: object; timeoutMs: number }) => Promise<Response>;
 export type CheckoutStore = {
   /** false: the key is already taken. */
   reserve(key: string, value: string, seconds: number): Promise<boolean>;
@@ -91,6 +94,7 @@ function upstreamSelection(selection: CheckoutSelection) {
   return {
     plan_id: selection.plan_id, duration_days: selection.duration_days, currency: selection.currency,
     gateway_type: selection.gateway_type, payment_method: selection.payment_method,
+    ...(selection.plan_code ? { plan_code: selection.plan_code } : {}),
   };
 }
 
@@ -156,6 +160,7 @@ export async function createCheckout(
   const fingerprint = createHash("sha256").update(JSON.stringify([
     selection.purchase_type, selection.plan_id, selection.duration_days, selection.currency,
     selection.gateway_type, selection.payment_method, selection.subscription_id, order.expected_price,
+    ...(selection.plan_code ? [selection.plan_code] : []),
   ])).digest("hex");
   const resultKey = `clean-pay:v1:checkout:${userId}:${order.operation_id}`;
   const lockKey = `clean-pay:v1:checkout-lock:${userId}`;

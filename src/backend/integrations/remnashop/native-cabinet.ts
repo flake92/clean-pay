@@ -57,7 +57,7 @@ export async function loadNativeOverview(send: NativeSend) {
 }
 
 /** A change whose refusal RemnaShop explains with a code. */
-export async function changeNative(send: NativeSend, method: "POST" | "DELETE", path: string, body?: object) {
+export async function changeNative(send: NativeSend, method: "POST" | "PATCH" | "DELETE", path: string, body?: object) {
   const response = await send(path, { method, timeoutMs: 20_000, ...(body ? { body } : {}) });
   if (response.status >= 200 && response.status < 300) {
     await cancelUpstreamResponseBody(response);

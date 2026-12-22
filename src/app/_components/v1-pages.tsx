@@ -14,6 +14,7 @@ import { SupportChatGuestBoundary, SupportChatRuntime } from "@/frontend/compone
 import { V1Cabinet } from "./v1/v1-cabinet";
 import { V1Login } from "./v1/v1-login";
 import { V1PaymentResult } from "./v1/v1-payment-result";
+import { normalizePlanCode } from "@/shared/edge/remnashop-v1-route-policy";
 import { getBranding } from "@/shared/branding";
 
 type Session = { userId: number; canonicalEmail: string | null };
@@ -62,12 +63,13 @@ export async function V1Shell({ title, children, session }: {
   );
 }
 
-export async function V1CabinetPage() {
+export async function V1CabinetPage({ searchParams }: { searchParams: Promise<{ plan?: string | string[] }> }) {
+  const plan = normalizePlanCode((await searchParams).plan);
   const session = await currentSession();
-  if (!session) redirect("/login");
+  if (!session) redirect("/login" + (plan ? "?redirect_to=" + encodeURIComponent("/cabinet?plan=" + plan) : ""));
   return (
     <V1Shell title="Личный кабинет" session={session}>
-      <V1Cabinet inviteBase={new URL(getEnv().publicAppUrl).origin} />
+      <V1Cabinet inviteBase={new URL(getEnv().publicAppUrl).origin} planCode={plan} />
     </V1Shell>
   );
 }

@@ -6,6 +6,7 @@ import { expect, test } from "vitest";
 const sourceRoot = path.join(process.cwd(), "src");
 const foundationPath = "frontend/components/sakai/form-foundation.tsx";
 const expectedFormOwners = [
+  "app/_components/v1/v1-account.tsx",
   "app/_components/v1/v1-cabinet.tsx",
   "app/_components/v1/v1-login.tsx",
   "app/auth/v1/email/native-email-preview.tsx",

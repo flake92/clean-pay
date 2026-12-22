@@ -144,3 +144,13 @@ it("treats unreadable answers as unknown and never as a price or an order", asyn
   send.mockResolvedValueOnce(list()).mockResolvedValueOnce(new Response(html().body, { status: 201 }));
   expect(await createCheckout(9, order, send, store)).toEqual({ kind: "unavailable" });
 });
+
+it("sends the code of a plan sold by link and refuses it for a renewal", async () => {
+  const { checkoutSelection, quoteCheckout } = await import("@/backend/integrations/remnashop/native-checkout");
+  const selection = { purchase_type: "NEW", plan_id: 5, duration_days: 30, currency: "RUB", gateway_type: "YOOKASSA",
+    payment_method: null, subscription_id: null, plan_code: "x-1" } as const;
+  const send = vi.fn().mockResolvedValue(new Response(null, { status: 429 }));
+  await quoteCheckout(send, checkoutSelection.parse(selection));
+  expect(send.mock.calls[0][1].body).toMatchObject({ plan_id: 5, plan_code: "x-1" });
+  expect(checkoutSelection.safeParse({ ...selection, purchase_type: "RENEW", subscription_id: 1 }).success).toBe(false);
+});

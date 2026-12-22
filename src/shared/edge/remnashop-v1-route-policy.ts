@@ -16,6 +16,14 @@ const replacedPages = [
   "/passkey", "/verify-email", "/unsubscribe", "/purchase",
 ];
 
+export function normalizeAdLinkCode(value: string | null) {
+  return value !== null && /^[A-Za-z0-9_-]{1,48}$/u.test(value) ? value : null;
+}
+/** RemnaShop shares a plan as https://<cabinet>/purchase?plan=CODE. */
+export function normalizePlanCode(value: unknown) {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/u.test(value) ? value : null;
+}
+
 const allow = { kind: "allow" } as const;
 const missing = { kind: "missing" } as const;
 
@@ -38,6 +46,8 @@ export function remnashopV1RouteDecision(
   if (pathname === "/") {
     // The bot's own invitation link is https://<cabinet>/?ref=CODE.
     const code = normalizeReferralCode(search.get("ref"));
+    const ad = normalizeAdLinkCode(search.get("ad"));
+    if (ad) return { kind: "redirect", to: "/auth/v1/ad/" + ad + (code ? "?ref=" + code : "") };
     return { kind: "redirect", to: code ? "/invite/" + encodeURIComponent(code) : "/cabinet" };
   }
   if (pages.has(pathname) || isInvitePath(pathname)) return allow;
@@ -45,6 +55,8 @@ export function remnashopV1RouteDecision(
     // Browsers carry the fragment over, and with it Telegram's signed Mini App data.
     return { kind: "redirect", to: "/login" };
   }
+  const plan = pathname === "/purchase" ? normalizePlanCode(search.get("plan")) : null;
+  if (plan) return { kind: "redirect", to: "/cabinet?plan=" + plan };
   if (replacedPages.some(page => pathname === page || pathname.startsWith(page + "/"))) {
     return { kind: "redirect", to: "/cabinet" };
   }

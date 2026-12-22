@@ -6,7 +6,7 @@ import {
   assertRateLimit, cancelUpstreamResponseBody, credentialedFetch, nativeOrigin, nativeSessionCookieOptions,
   readBoundedResponseText, redisCommand, ServiceError,
 } from "@/app/_composition/remnashop-v1-runtime";
-import { readNativeReferralAttribution } from "../../email/native-referral-attribution";
+import { readInviteCodes } from "../../invite-codes";
 import { telegramLoginCookie, telegramLoginKey } from "../login-ticket";
 
 const ticket = z.object({
@@ -23,10 +23,10 @@ export async function POST(request: Request) {
   try {
     await assertRateLimit({ action: "v1_telegram_start", limit: 10, windowSeconds: 600 });
     const origin = nativeOrigin();
-    const ref = await readNativeReferralAttribution(request, origin.origin);
+    const invited = await readInviteCodes(request, origin.origin);
     const upstream = await credentialedFetch(new URL("/api/v1/auth/telegram/deeplink", origin), {
       method: "POST", headers: { "content-type": "application/json" }, cache: "no-store",
-      signal: AbortSignal.timeout(5000), body: JSON.stringify({ confirm_in_bot: true, ...(ref ? { ref } : {}) }),
+      signal: AbortSignal.timeout(5000), body: JSON.stringify({ confirm_in_bot: true, ...invited }),
     });
     if (upstream.status !== 200) {
       await cancelUpstreamResponseBody(upstream);
