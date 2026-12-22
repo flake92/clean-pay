@@ -13,11 +13,11 @@ it.each(["/login", "/cabinet", "/payment/result?order_id=1", "/support", "/insta
   "/auth/v1/session"])("serves %s", path => { expect(decide("GET", path)).toEqual({ kind: "allow" }); });
 
 it.each([
-  ["/", "/cabinet"], ["/?ref=ann002", "/invite/ann002"], ["/?ref=../x", "/cabinet"], ["/register?redirect_to=%2Ftariffs", "/login"],
+  ["/", "/login"], ["/?ref=ann002", "/invite/ann002"], ["/?ref=../x", "/login"], ["/register?redirect_to=%2Ftariffs", "/login"],
   ["/auth/telegram/webapp", "/login"], ["/tariffs", "/cabinet"], ["/gift/abc", "/cabinet"], ["/payment/success", "/cabinet"],
   ["/purchase?plan=pro", "/cabinet?plan=pro"], ["/purchase?plan=../x", "/cabinet"], ["/purchase", "/cabinet"],
-  ["/?ad=vk_1", "/auth/v1/ad/vk_1"], ["/?ad=vk-1&ref=ann002", "/auth/v1/ad/vk-1?ref=ann002"], ["/?ad=a/b", "/cabinet"], ["/unsubscribe?token=old", "/cabinet"],
-  ["/?sub=7&renew=1", "/cabinet?renew=7"], ["/?sub=7", "/cabinet"], ["/?sub=x&renew=1", "/cabinet"], ["/invite/friends", "/cabinet"], ["/profile/payments?id=3", "/cabinet"],
+  ["/?ad=vk_1", "/auth/v1/ad/vk_1"], ["/?ad=vk-1&ref=ann002", "/auth/v1/ad/vk-1?ref=ann002"], ["/?ad=a/b", "/login"], ["/unsubscribe?token=old", "/cabinet"],
+  ["/?sub=7&renew=1", "/cabinet?renew=7"], ["/?sub=7", "/login"], ["/?sub=x&renew=1", "/login"], ["/invite/friends", "/cabinet"], ["/profile/payments?id=3", "/cabinet"],
 ])("leads %s to %s", (path, to) => { expect(decide("GET", path)).toEqual({ kind: "redirect", to }); });
 
 it.each([

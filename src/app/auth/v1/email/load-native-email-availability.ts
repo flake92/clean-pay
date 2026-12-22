@@ -1,4 +1,5 @@
 import { credentialedFetch, nativeOrigin, cancelUpstreamResponseBody, readBoundedResponseText } from "@/app/_composition/remnashop-v1-runtime";
+import { readEnabledOAuthProviders } from "@/shared/auth/oauth-providers";
 import { decodeNativeEmailAvailability, type NativeEmailAvailability } from "./native-email-availability";
 
 async function loadMethods(): Promise<unknown> {
@@ -28,5 +29,6 @@ export async function loadNativeSignInMethods() {
     email: decodeNativeEmailAvailability(methods),
     telegram: Boolean(methods && typeof methods === "object" && "telegram_deeplink" in methods
       && methods.telegram_deeplink === true),
+    oauth: readEnabledOAuthProviders(methods),
   };
 }

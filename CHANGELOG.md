@@ -7,8 +7,17 @@
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-23
+
+### Добавлено
+
+- Вход в кабинет RemnaShop 1.2 через Google, Яндекс и Telegram OAuth. Кнопки
+  появляются, когда провайдер включён в панели магазина.
+
 ### Исправлено
 
+- Кнопка кабинета в боте RemnaShop 1.2 входит в кабинет сама. Раньше данные
+  Telegram терялись при переходе с главной страницы, и клиент видел форму входа.
 - Подготовка переезда на RemnaShop 1.2 переносит локальные адреса серверов
   (`extra_hosts`) прежнего магазина: без них чтение клиентов из панели через
   внешний адрес могло оборваться.
@@ -981,7 +990,8 @@ Enter (`main`).
 - Если внешняя интеграция неофициально вызывала `/api/bff/*`, её нужно перевести на
   поддерживаемые внешние controllers; браузерные BFF-контракты больше не существуют.
 
-[Unreleased]: https://github.com/flake92/clean-pay/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/flake92/clean-pay/compare/v0.7.3...HEAD
+[0.7.3]: https://github.com/flake92/clean-pay/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/flake92/clean-pay/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/flake92/clean-pay/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/flake92/clean-pay/compare/v0.6.3...v0.7.0
