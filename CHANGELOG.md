@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-23
+
 ### Добавлено
 
 - Вход в кабинет RemnaShop 1.2 через Google, Яндекс и Telegram OAuth. Кнопки
@@ -988,7 +990,8 @@ Enter (`main`).
 - Если внешняя интеграция неофициально вызывала `/api/bff/*`, её нужно перевести на
   поддерживаемые внешние controllers; браузерные BFF-контракты больше не существуют.
 
-[Unreleased]: https://github.com/flake92/clean-pay/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/flake92/clean-pay/compare/v0.7.3...HEAD
+[0.7.3]: https://github.com/flake92/clean-pay/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/flake92/clean-pay/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/flake92/clean-pay/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/flake92/clean-pay/compare/v0.6.3...v0.7.0
