@@ -26,7 +26,10 @@ describe("rollback environment compatibility", () => {
   it("removes only the additive settings unknown to the production baseline", () => {
     const omitted = [
       "CLEAN_PAY_CONFIG_VERSION",
+      "CLEAN_PAY_REMNASHOP_API",
       "CLEAN_PAY_UPGRADE_SOURCE_VERSION",
+      "CLEAN_PAY_V1_API_ORIGIN",
+      "CLEAN_PAY_V1_PROXY_SECRET",
       "NEXT_PUBLIC_APP_ALIAS_ORIGINS",
       "PAYMENT_DATA_RETENTION_ENABLED",
     ];
@@ -39,6 +42,9 @@ describe("rollback environment compatibility", () => {
       "APP_URL=https://pay.clean-pay.dev",
       "CLEAN_PAY_CONFIG_VERSION=0.2.0",
       "CLEAN_PAY_UPGRADE_SOURCE_VERSION=0.1.1",
+      "CLEAN_PAY_REMNASHOP_API=",
+      "CLEAN_PAY_V1_API_ORIGIN=https://shop.clean-pay.dev",
+      "CLEAN_PAY_V1_PROXY_SECRET=kept-for-the-next-attempt",
       "PAYMENT_DATA_RETENTION_ENABLED=false",
       "NEXT_PUBLIC_APP_URL=https://pay.clean-pay.dev",
       "NEXT_PUBLIC_APP_ALIAS_ORIGINS=https://pay-alias.clean-pay.dev",
@@ -62,6 +68,13 @@ describe("rollback environment compatibility", () => {
       "CLEAN_PAY_CONFIG_VERSION=0.2.0\n",
       productionBaseline,
     )).toThrow("missing the required payment-retention compatibility boundary");
+  });
+
+  it("does not start the fork-only baseline against RemnaShop 1.2", () => {
+    expect(() => projectRollbackCompatibilityEnvironment(
+      "PAYMENT_DATA_RETENTION_ENABLED=false\nCLEAN_PAY_REMNASHOP_API=v1\n",
+      productionBaseline,
+    )).toThrow("clear CLEAN_PAY_REMNASHOP_API first");
   });
 
   it("removes a partially created secret output after a write failure", () => {
