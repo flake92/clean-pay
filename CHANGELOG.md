@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-12-23
+
 ### Добавлено
 
 - Выбор кабинета для клиентов в `menu.sh` (пункт 20): Clean Pay или собственный
@@ -1008,7 +1010,8 @@ Enter (`main`).
 - Если внешняя интеграция неофициально вызывала `/api/bff/*`, её нужно перевести на
   поддерживаемые внешние controllers; браузерные BFF-контракты больше не существуют.
 
-[Unreleased]: https://github.com/flake92/clean-pay/compare/v0.7.4...HEAD
+[Unreleased]: https://github.com/flake92/clean-pay/compare/v0.7.5...HEAD
+[0.7.5]: https://github.com/flake92/clean-pay/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/flake92/clean-pay/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/flake92/clean-pay/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/flake92/clean-pay/compare/v0.7.1...v0.7.2
