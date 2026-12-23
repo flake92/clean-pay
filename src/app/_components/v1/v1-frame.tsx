@@ -112,6 +112,7 @@ function Logo({ brand }: { brand: FrameBrand }) {
 export function V1Frame({ brand, title, hint, icon = "circle", back, guest = false, version, children }: {
   brand: FrameBrand; title: string; hint?: string; icon?: string; back?: string; guest?: boolean; version: string; children: ReactNode;
 }) {
+  const pathname = usePathname();
   if (!guest) return <CustomerFrame brand={brand} title={title} icon={icon} back={back}>{children}</CustomerFrame>;
   return (
     <main id="main-content" className="cab-guest">
@@ -119,7 +120,7 @@ export function V1Frame({ brand, title, hint, icon = "circle", back, guest = fal
       <h1>{title}</h1>
       {hint ? <p>{hint}</p> : null}
       <div className="cab-guest__body">{children}</div>
-      <footer><Link href="/cabinet" prefetch={false}>Кабинет</Link><Link href="/support" prefetch={false}>Поддержка</Link><span aria-label={`Версия приложения ${version}`}>{brand.name} {version}</span></footer>
+      <footer>{pathname === "/login" ? null : <Link href="/login" prefetch={false}>Войти</Link>}<Link href="/support" prefetch={false}>Поддержка</Link><span aria-label={`Версия приложения ${version}`}>{brand.name} {version}</span></footer>
     </main>
   );
 }
