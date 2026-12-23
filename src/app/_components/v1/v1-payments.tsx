@@ -37,8 +37,8 @@ export function V1Payments() {
       <ul className="cab-payments">{orders.map(order => (
         <Row key={order.id} icon={<span data-status={order.status}><Icon name={icons[order.status]} /></span>}
           title={`${order.plan_name} · ${period(order.duration_days)}`}
-          hint={<>{types[order.purchase_type]}, {statuses[order.status]}<br />{[order.gateway_type ? paymentGatewayLabel(order.gateway_type) : null,
-            order.created_at ? dateText(order.created_at) : null, `№\u00a0${order.id}`].filter(Boolean).join(" · ")}</>}
+          hint={<>{types[order.purchase_type]}, {statuses[order.status]}{order.created_at ? <><br />{dateText(order.created_at)}</> : null}<br />
+            {[order.gateway_type ? paymentGatewayLabel(order.gateway_type) : null, `№\u00a0${order.id}`].filter(Boolean).join(" · ")}</>}
           action={<b>{Number(order.final_price) > 0 ? money(order.final_price, order.currency) : "Бесплатно"}</b>} />
       ))}</ul>
       {failed ? <FormMessage text="Не удалось загрузить следующую страницу." /> : null}

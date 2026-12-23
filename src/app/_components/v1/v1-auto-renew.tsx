@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { callV1, dateText, money, period, reason } from "./v1-api";
-import { Btn, Card, Dialog, FormMessage } from "./v1-ui";
+import { Btn, Card, Dialog, FormMessage, Icon, Row } from "./v1-ui";
 
 type Renewal = { enabled: boolean; available: boolean; can_disable: boolean; paused: boolean; retrying: boolean; payment_pending: boolean;
   next_payment_at?: string | null; amount_limit?: string | null; currency?: string | null; duration_days?: number | null;
@@ -45,11 +45,12 @@ export function V1AutoRenew({ subscriptionId }: { subscriptionId: number }) {
     setBusy(false);
   }
   return (
-    <Card title={state.enabled ? "Автопродление включено" : "Автопродление выключено"}>
-      <p>{stateText(state)}</p>
+    <Card className="cab-list">
+      <ul><Row icon={<Icon name="sync" />} title={state.enabled ? "Автопродление включено" : "Автопродление выключено"} hint={stateText(state)}
+        action={state.enabled && !state.can_disable ? null : <div className="cab-actions">{state.enabled
+          ? <Btn className="is-small" busy={busy} aria-label="Выключить автопродление" onClick={() => set(false)}>Выключить</Btn>
+          : <Btn tone="accent" className="is-small" aria-label="Включить автопродление" onClick={() => setTerms(true)}>Включить</Btn>}</div>} /></ul>
       <FormMessage text={error} />
-      {state.enabled ? state.can_disable ? <Btn busy={busy} onClick={() => set(false)}>Выключить автопродление</Btn> : null
-        : <Btn tone="accent" icon="sync" onClick={() => setTerms(true)}>Включить автопродление</Btn>}
       {terms && state.terms ? (
         <Dialog title="Условия автопродления" icon="sync" onClose={() => setTerms(false)} actions={<>
           <Btn onClick={() => setTerms(false)}>Отмена</Btn>

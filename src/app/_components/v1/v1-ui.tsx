@@ -18,11 +18,11 @@ export function Btn({ tone, icon, busy = false, className, children, disabled, t
   );
 }
 
-export function Card({ title, children, action, className = "" }: { title?: ReactNode; children: ReactNode; action?: ReactNode; className?: string }) {
+export function Card({ title, icon, children, action, className = "" }: { title?: ReactNode; icon?: string; children: ReactNode; action?: ReactNode; className?: string }) {
   const id = useId();
   return (
     <section className={`cab-card ${className}`.trim()} aria-labelledby={title ? id : undefined}>
-      {title || action ? <div className="cab-card__head">{title ? <h2 id={id}>{title}</h2> : <span />}{action}</div> : null}
+      {title || action ? <div className="cab-card__head">{icon ? <span className="cab-dot"><Icon name={icon} /></span> : null}{title ? <h2 id={id}>{title}</h2> : <span />}{action}</div> : null}
       {children}
     </section>
   );
