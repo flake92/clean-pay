@@ -1,4 +1,5 @@
 import { readInviteCodes } from "../../invite-codes";
+import { knownBrowserHeaders } from "../known-browser";
 import { nativeEmailCodeEnabled } from "@/shared/edge/native-cabinet-preview";
 import { createHash, randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
@@ -50,7 +51,7 @@ export async function POST(request: Request) {
     await assertRateLimit({ action: "v1_email_code_mailbox", email: canonical, limit: 1, windowSeconds: 60 });
     const invited = await readInviteCodes(request, new URL(getEnv().publicAppUrl).origin);
     const response = await credentialedFetch(new URL("/api/v1/auth/email/code", origin), {
-      method: "POST", headers: { "content-type": "application/json" }, cache: "no-store",
+      method: "POST", headers: { "content-type": "application/json", ...knownBrowserHeaders(request) }, cache: "no-store",
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(nativeRequestCodeTimeoutMs)]),
       body: JSON.stringify({ email: input.email, locale: "ru", captcha_token: input.captchaToken, ...invited }),
     });

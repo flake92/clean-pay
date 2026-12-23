@@ -53,8 +53,8 @@ function DeviceDialog({ device, subscriptionId, canRemove, onClose, onChanged }:
   );
 }
 
-export function V1Devices({ subscriptionId, limit, canRemove, canClear, onCount }: {
-  subscriptionId: number; limit: number; canRemove: boolean; canClear: boolean; onCount(count: number): void;
+export function V1Devices({ subscriptionId, limit, canRemove, canClear, keepsLink = false, onCount }: {
+  subscriptionId: number; limit: number; canRemove: boolean; canClear: boolean; keepsLink?: boolean; onCount(count: number): void;
 }) {
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [open, setOpen] = useState<Device | null>(null);
@@ -74,7 +74,8 @@ export function V1Devices({ subscriptionId, limit, canRemove, canClear, onCount 
 
   async function clear() {
     if (!await ask({ title: "Отключить все устройства?", action: "Отключить все", danger: true,
-      text: "Доступ пропадёт на каждом из них, пока вы не добавите подписку заново." })) return;
+      text: keepsLink ? "Места освободятся. Ссылка останется прежней, поэтому устройства смогут подключиться снова."
+        : "Доступ пропадёт на каждом из них, пока вы не добавите подписку заново." })) return;
     setBusy(true);
     const result = await callV1<{ code?: string }>(root + "/clear", { subscription_id: subscriptionId });
     setBusy(false);

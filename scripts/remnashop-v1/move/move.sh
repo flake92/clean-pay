@@ -80,8 +80,16 @@ case "${1:-}" in
     printf '%s\n%s\n' "$login" "$password" | (cd "$stack" && docker compose exec -T remnashop python -c '
 import http.client, json, os, sys
 login, password = sys.stdin.read().split("\n")[:2]
+owner = {"login": login, "password": password}
+try:
+    # Since 1.3 the owner proves access to the server with this code; being here is the proof.
+    from app.core.config import AppConfig
+    from app.modules.auth import owner_setup_code
+    owner["setup_code"] = owner_setup_code(AppConfig.get().jwt_secret.get_secret_value())
+except ImportError:
+    pass
 connection = http.client.HTTPConnection("127.0.0.1", int(os.environ.get("APP_PORT", "5000")), timeout=20)
-connection.request("POST", "/api/v1/auth/bootstrap", json.dumps({"login": login, "password": password}), {"Content-Type": "application/json"})
+connection.request("POST", "/api/v1/auth/bootstrap", json.dumps(owner), {"Content-Type": "application/json"})
 response = connection.getresponse()
 body = json.loads(response.read() or b"{}")
 if response.status == 409:

@@ -12,7 +12,7 @@ describe("application version", () => {
       packages: Record<string, { version?: string }>;
     };
 
-    expect(APP_VERSION).toBe("0.7.7");
+    expect(APP_VERSION).toBe("0.8.0");
     expect(packageJson.version).toBe(APP_VERSION);
     expect(packageLock.version).toBe(APP_VERSION);
     expect(packageLock.packages[""]?.version).toBe(APP_VERSION);

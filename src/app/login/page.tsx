@@ -33,6 +33,7 @@ export default async function LoginPage({
   searchParams: Promise<{
     native?: string | string[];
     ended?: string | string[];
+    invite?: string | string[];
     auth?: string | string[];
     redirect_to?: string | string[];
   }>;
@@ -44,7 +45,7 @@ export default async function LoginPage({
   const redirectTo = safeRedirectPath(rawRedirect) ?? "/cabinet";
   const initialError = loginError(firstSearchParam(params.auth));
 
-  if (remnashopV1Enabled(process.env)) return <V1LoginPage redirectTo={redirectTo} ended={params.ended !== undefined} />;
+  if (remnashopV1Enabled(process.env)) return <V1LoginPage redirectTo={redirectTo} ended={params.ended !== undefined} spentInvite={params.invite === "spent"} />;
 
   const nativePreview = nativeEmailPreviewEnabled(process.env);
   if (nativePreview && params.native === "email") {

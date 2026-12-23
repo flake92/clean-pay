@@ -14,6 +14,8 @@ const subscriptions = z.object({ items: z.array(z.object({
   expire_at: date, grace_until: date.nullish(), effective_traffic_limit: z.number().int(), effective_device_limit: z.number().int(),
   used_traffic: z.number().nonnegative().nullish(), plan_name: z.string().max(256), plan_id: z.number().int(),
   paused_by_channel_leave: z.boolean(), traffic_limit_strategy: z.string().max(40).optional(),
+  // RemnaShop 1.3: an admin's pause. A new kind of reason must not take the whole list away.
+  held: z.boolean().optional(), hold_until: date.nullish(), hold_reason: z.string().max(40).nullish(), hold_comment: z.string().max(2000).nullish(),
 })).max(100) });
 const reward = z.enum(["POINTS", "EXTRA_DAYS"]);
 const order = z.object({
@@ -28,10 +30,12 @@ const referral = z.object({ referral_code: z.string().max(64).nullable(), points
     enabled: z.boolean(), reward_type: reward, reward_strategy: z.string().max(40), accrual_strategy: z.string().max(40),
     reward_amounts: z.record(z.string(), decimal), max_level: z.number().int(),
     invitee_reward_type: reward, invitee_reward_amount: z.number().int(),
+    invitee_reward_trigger: z.string().max(40).optional(), link_mode: z.string().max(40).optional(), invite_max_active: z.number().int().optional(),
   }).optional().catch(undefined) });
 const shop = z.object({
   max_active_subscriptions: z.number().int().nullable(), payments_enabled: z.boolean(),
   device_single_reset_enabled: z.boolean(), device_all_reset_enabled: z.boolean(), link_reset_enabled: z.boolean(),
+  device_all_reset_changes_link: z.boolean().optional(),
   referral_reset_enabled: z.boolean(), bot_username: z.string().max(64).nullable(), channel_url: z.string().max(512).nullable(),
   support_telegram: z.string().max(64).nullable(), support_url: z.string().max(512).nullable(),
 });

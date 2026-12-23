@@ -5,7 +5,7 @@ const hour = 3_600_000;
 const gigabyte = 1024 ** 3;
 export const gigabytes = (value: number) => `${value.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} ГБ`;
 
-export const isUsable = (item: Subscription) => item.status === "ACTIVE" && !item.paused_by_channel_leave;
+export const isUsable = (item: Subscription) => item.status === "ACTIVE" && !item.paused_by_channel_leave && !item.held;
 
 export function timeLeft(item: Subscription, now = Date.now()) {
   if (item.is_unlimited) return "без срока";
@@ -23,11 +23,20 @@ export function traffic(item: Subscription) {
   return { used, limit, left, percent: limit !== null && left !== null ? Math.round(left / limit * 100) : null };
 }
 
+const holdReasons: Record<string, string> = {
+  SHARING: "Доступом пользуются другие люди", TORRENT: "Через VPN скачивали торренты", ABUSE: "Нарушены правила сервиса",
+  PAYMENT_REVIEW: "Проверяем оплату",
+};
 export type Notice = { tone: "error" | "warning"; title: string; hint: string; action: "renew" | "buy" | "support" | "channel" };
 export function subscriptionNotice(item: Subscription, now = Date.now()): Notice | null {
   const action = item.is_trial ? "buy" : "renew";
   const verb = item.is_trial ? "Оформите подписку" : "Продлите подписку";
   if (item.paused_by_channel_leave) return { tone: "error", title: "Подписка на паузе", hint: "Вернитесь в наш канал, чтобы продолжить", action: "channel" };
+  if (item.held) {
+    const why = item.hold_comment || holdReasons[item.hold_reason ?? ""];
+    return { tone: "error", title: item.hold_until ? `Подписка на паузе до ${dateText(item.hold_until)}` : "Подписка на паузе",
+      hint: `${why ? why.replace(/[.\s]+$/u, "") + ". " : ""}Есть вопросы? Напишите в поддержку`, action: "support" };
+  }
   if (item.status === "DISABLED") return { tone: "error", title: "Подписка отключена", hint: "Доступ приостановлен, напишите в поддержку", action: "support" };
   if (item.status === "EXPIRED") {
     return { tone: "error", title: `Подписка закончилась ${dateText(item.expire_at)}`, action,

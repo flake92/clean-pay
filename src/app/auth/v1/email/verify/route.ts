@@ -1,3 +1,4 @@
+import { issuedBrowserMark, knownBrowserCookie, knownBrowserCookieOptions, knownBrowserHeaders } from "../known-browser";
 import { nativeEmailCodeEnabled } from "@/shared/edge/native-cabinet-preview";
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
@@ -66,7 +67,7 @@ export async function POST(request: Request) {
     const attempt = storedAttempt.parse(JSON.parse(raw));
     if (canonicalV1Email(attempt.email) !== attempt.canonical) return reply(401, true);
     const verify = await credentialedFetch(new URL("/api/v1/auth/email/verify", origin), {
-      method: "POST", headers: { "content-type": "application/json" }, cache: "no-store",
+      method: "POST", headers: { "content-type": "application/json", ...knownBrowserHeaders(request) }, cache: "no-store",
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(5000)]),
       body: JSON.stringify({ email: attempt.email, code: input.code }),
     });
@@ -103,6 +104,8 @@ export async function POST(request: Request) {
           if (!saved) return reply(503, true);
           const result = reply(204, true);
           result.cookies.set(nativeSessionCookie, saved.handle, { ...nativeSessionCookieOptions, maxAge: saved.seconds });
+          const mark = issuedBrowserMark(verify.headers);
+          if (mark) result.cookies.set(knownBrowserCookie, mark, knownBrowserCookieOptions);
           retained = true;
           return result;
         }

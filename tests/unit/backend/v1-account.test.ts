@@ -9,6 +9,12 @@ import { POST as merge } from "@/app/auth/v1/session/account/merge/route";
 import { POST as rename } from "@/app/auth/v1/session/account/name/route";
 import { POST as telegramCheck } from "@/app/auth/v1/session/account/telegram/check/route";
 import { POST as telegramStart } from "@/app/auth/v1/session/account/telegram/start/route";
+import { POST as consents } from "@/app/auth/v1/session/consents/route";
+import { POST as acceptConsents } from "@/app/auth/v1/session/consents/accept/route";
+import { POST as createLink } from "@/app/auth/v1/session/invitations/links/create/route";
+import { POST as links } from "@/app/auth/v1/session/invitations/links/route";
+import { POST as savedMethods } from "@/app/auth/v1/session/saved-methods/route";
+import { POST as removeMethod } from "@/app/auth/v1/session/saved-methods/remove/route";
 import { POST as unlink } from "@/app/auth/v1/session/account/unlink/route";
 import { POST as planByCode } from "@/app/auth/v1/session/catalog/plan/route";
 import { redisCommand } from "@/backend/cache/redis";
@@ -155,4 +161,25 @@ it("remembers the advertising link until sign-in", async () => {
   expect((await open("a b")).status).toBe(404);
   vi.stubEnv("CLEAN_PAY_REMNASHOP_API", "");
   expect((await open("vk_1")).status).toBe(404);
+});
+
+it("speaks RemnaShop 1.3: consents, one-time links and saved cards", async () => {
+  const document = { revision_id: 5, kind: "PERSONAL_DATA_CONSENT", title: "Согласие", body: "Текст" };
+  upstream.mockResolvedValueOnce(Response.json({ items: [{ ...document, created_at: "2026-12-23T10:00:00Z" }], total: 1, is_update: false }));
+  expect(await (await post(consents)).json()).toEqual({ items: [document], is_update: false });
+  upstream.mockResolvedValueOnce(Response.json({ items: [], total: 0, is_update: false }));
+  expect((await post(acceptConsents, { revision_ids: [5] })).status).toBe(204);
+  expect(sent(1)).toEqual({ path: "/api/v1/cabinet/legal/actions/accept", method: "POST", body: { locale: "ru", revision_ids: [5] } });
+  upstream.mockResolvedValueOnce(Response.json({ code: "REFERRAL_INVITE_LIMIT" }, { status: 409 }));
+  expect(await (await post(createLink)).json()).toEqual({ code: "REFERRAL_INVITE_LIMIT" });
+  upstream.mockResolvedValueOnce(Response.json({ items: [{ token: "ABCDEF123456", expires_at: "2026-12-24T10:00:00Z" }], total: 1 }));
+  expect((await post(links)).status).toBe(200);
+  upstream.mockResolvedValueOnce(Response.json({ items: [{ id: 4, kind: null, last4: null, expiry_month: null, expiry_year: null, one_tap: true, auto_renew_subscription_ids: [] }], total: 1 }));
+  expect((await (await post(savedMethods)).json()).items[0]).not.toHaveProperty("one_tap");
+  upstream.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  expect((await post(removeMethod, { id: 4 })).status).toBe(204);
+  expect(sent(5)).toMatchObject({ path: "/api/v1/saved-methods/me/4", method: "DELETE" });
+  // RemnaShop 1.2 has none of them: the page simply shows nothing.
+  upstream.mockResolvedValueOnce(Response.json({ detail: "Not Found" }, { status: 404 }));
+  expect((await post(savedMethods)).status).toBe(404);
 });

@@ -6,6 +6,7 @@ import { useState, type ReactNode } from "react";
 
 import { PushReminder } from "@/frontend/components/push-reminder";
 import { releaseDevicePush } from "@/frontend/lib/push-logout";
+import { ConsentGate } from "./v1-consent";
 import { v1Push } from "./v1-push";
 import { forgetOverview, useOverview, type Overview } from "./v1-store";
 import { rewardTerms } from "./v1-subscription";
@@ -91,7 +92,8 @@ function CustomerFrame({ brand, title, icon, back, children }: {
         </header>
         <main id="main-content" className="cab-main" tabIndex={-1}>
           {home ? <PushReminder api={v1Push} /> : null}
-          {children}
+          {/* Support stays open to a customer who has not agreed. */}
+          {here("/support") ? children : <ConsentGate onSignOut={() => void signOut()}>{children}</ConsentGate>}
         </main>
       </div>
       <nav className="cab-tabs" aria-label="Быстрая навигация">

@@ -39,11 +39,11 @@ jobs:
           ref: 57a6c39b62736411abee3beb60956d6c82f36a00
           path: .move-e2e/fork
           persist-credentials: false
-      - name: Check out RemnaShop 1.2.1
+      - name: Check out RemnaShop 1.3.0
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: remnashop/remnashop
-          ref: 08521ce2848f52ec94e726cb965edeca0242bc46
+          ref: 312dd5a3bff08edf77a39b7a3e650f17eec02433
           path: .move-e2e/stock
           persist-credentials: false
       - name: Move, deploy and check
