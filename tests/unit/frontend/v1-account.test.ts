@@ -19,7 +19,7 @@ const ways = (telegram: boolean, email: boolean) => () => Response.json({ items:
   { kind: "GOOGLE", linked: false, label: null, editable: true }] });
 const show = () => render(createElement(V1Account, { name: "Анна", onChanged }));
 
-beforeEach(() => { fetchMock.mockClear(); onChanged.mockClear(); vi.stubGlobal("fetch", fetchMock); vi.stubGlobal("confirm", () => true); });
+beforeEach(() => { fetchMock.mockClear(); onChanged.mockClear(); vi.stubGlobal("fetch", fetchMock); });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it("never offers to remove the only way in", async () => {
@@ -88,9 +88,11 @@ it("removes a way in and saves the name", async () => {
   answers[root + "/name"] = done;
   show();
   fireEvent.click((await screen.findAllByRole("button", { name: "Отвязать" }))[0]);
+  expect(calls(root + "/unlink")).toEqual([]);
+  fireEvent.click(await screen.findByRole("button", { name: "Да, отвязать" }));
   await screen.findByText("Telegram отвязан.");
   expect(calls(root + "/unlink")).toEqual([{ kind: "TELEGRAM" }]);
-  fireEvent.change(screen.getByLabelText("Имя"), { target: { value: "Аня " } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Имя" }), { target: { value: "Аня " } });
   fireEvent.click(screen.getByRole("button", { name: "Сохранить имя" }));
   await waitFor(() => expect(calls(root + "/name")).toEqual([{ name: "Аня" }]));
 });

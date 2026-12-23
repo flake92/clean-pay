@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
-import { Button, InputText } from "@/frontend/components/sakai/form-foundation";
 import { TurnstileWidget, type TurnstileHandle } from "@/frontend/components/turnstile-widget";
 import { oauthAuthorizeUrls, oauthProviderNames, type OAuthProvider } from "@/shared/auth/oauth-providers";
-import { FormMessage } from "./v1-message";
 import { oauthRedirectKey } from "./v1-oauth-return";
 import { postSignIn } from "./v1-sign-in-request";
+import { Btn, buttonClass, FormMessage, Icon } from "./v1-ui";
+
+const providerIcons: Record<OAuthProvider, string> = { telegram: "telegram", google: "google", yandex: "id-card" };
+const resendAfter = 60;
 
 /** Telegram opens a Mini App with its signed data in the address fragment. */
 function miniAppData() {
@@ -24,6 +26,7 @@ export function V1Login({ redirectTo, email: emailEnabled, telegram, oauth = [],
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [bot, setBot] = useState<{ url: string; until: number } | null>(null);
+  const [wait, setWait] = useState(0);
   const [captcha, setCaptcha] = useState<string | null>(null);
   const challenge = useRef<TurnstileHandle | null>(null);
   const ready = useCallback((handle: TurnstileHandle) => { challenge.current = handle; }, []);
@@ -58,6 +61,12 @@ export function V1Login({ redirectTo, email: emailEnabled, telegram, oauth = [],
     return () => { stopped = true; clearTimeout(timer); };
   }, [bot, enter]);
 
+  useEffect(() => {
+    if (wait < 1) return;
+    const timer = setTimeout(() => setWait(wait - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [wait]);
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
@@ -65,7 +74,7 @@ export function V1Login({ redirectTo, email: emailEnabled, telegram, oauth = [],
     if (!sent) {
       const { status } = await postSignIn("/auth/v1/email/request-code", { email: email.trim(), ...(captcha ? { captchaToken: captcha } : {}) });
       if (turnstileSiteKey) { setCaptcha(null); challenge.current?.reset(); }
-      if (status === 204) setSent(true);
+      if (status === 204) { setSent(true); setWait(resendAfter); }
       else setError(status === 429 ? "Новый код можно запросить через минуту." : "Не удалось отправить код. Проверьте адрес и повторите.");
     } else {
       const { status } = await postSignIn("/auth/v1/email/verify", { code });
@@ -108,44 +117,47 @@ export function V1Login({ redirectTo, email: emailEnabled, telegram, oauth = [],
   const viaBot = telegram && !oauth.includes("telegram");
   if (bot) {
     return (
-      <div className="flex flex-column gap-3 text-center">
-        <p className="m-0 line-height-3">Откройте бота и подтвердите вход. Эта страница продолжит сама.</p>
-        <a className="p-button justify-content-center no-underline" href={bot.url} target="_blank" rel="noreferrer">Открыть Telegram</a>
-        <Button type="button" text onClick={() => setBot(null)}>Отменить</Button>
+      <div className="cab-stack">
+        <p>Откройте бота и подтвердите вход. Эта страница продолжит сама.</p>
+        <a className={buttonClass("primary")} href={bot.url} target="_blank" rel="noreferrer"><Icon name="telegram" />Открыть Telegram</a>
+        <Btn tone="plain" onClick={() => setBot(null)}>Отменить</Btn>
       </div>
     );
   }
+  const back = () => { setSent(false); setCode(""); setError(""); };
+  if (sent) {
+    return (
+      <form className="cab-stack" onSubmit={submit} aria-busy={busy}>
+        <p>Введите код из 6 цифр, который мы отправили на <strong>{email.trim()}</strong></p>
+        <FormMessage text={error} />
+        <label className="cab-field"><span className="cab-hidden">Код из письма</span>
+          <input className="cab-code" name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required
+            autoFocus placeholder="000000" value={code} disabled={busy} onChange={event => setCode(event.currentTarget.value)} /></label>
+        <Btn type="submit" tone="accent" busy={busy}>Войти</Btn>
+        <p><small>Письма нет? Проверьте папку «Спам».{wait > 0 ? ` Новый код можно запросить через ${wait} с.` : ""}</small></p>
+        <Btn tone="plain" disabled={busy} onClick={back}>{wait > 0 ? "Изменить адрес" : "Изменить адрес или запросить новый код"}</Btn>
+      </form>
+    );
+  }
   return (
-    <div className="flex flex-column gap-3">
+    <div className="cab-stack">
       <FormMessage text={error} />
+      {oauth.map(provider => (
+        <Btn key={provider} icon={providerIcons[provider]} disabled={busy} onClick={() => openProvider(provider)}>{"Войти через " + oauthProviderNames[provider]}</Btn>
+      ))}
+      {viaBot ? <Btn icon="telegram" disabled={busy} onClick={openBot}>Войти через Telegram</Btn> : null}
+      {emailEnabled && (viaBot || oauth.length > 0) ? <div className="cab-or">или</div> : null}
       {emailEnabled ? (
-        <form className="flex flex-column gap-3" onSubmit={submit} aria-busy={busy}>
-          <label className="flex flex-column gap-2">E-mail
-            <InputText type="email" name="email" autoComplete="email" required maxLength={255} value={email}
-              disabled={sent || busy} onChange={event => setEmail(event.currentTarget.value)} />
-          </label>
-          {sent ? (
-            <label className="flex flex-column gap-2">Код из письма
-              <InputText name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required
-                autoFocus value={code} disabled={busy} onChange={event => setCode(event.currentTarget.value)} />
-            </label>
-          ) : turnstileSiteKey ? (
-            <TurnstileWidget action="native_email_code" siteKey={turnstileSiteKey} onToken={setCaptcha} onReady={ready} />
-          ) : null}
-          <Button type="submit" disabled={busy || Boolean(turnstileSiteKey && !sent && !captcha)}>
-            {sent ? "Войти" : "Получить код"}
-          </Button>
-          {sent ? <Button type="button" text disabled={busy} onClick={() => { setSent(false); setCode(""); setError(""); }}>Изменить адрес</Button>
-            : <small className="text-600 text-center">Пароль не нужен. Если аккаунта ещё нет, мы его создадим.</small>}
+        <form className="cab-stack" onSubmit={submit} aria-busy={busy}>
+          <label className="cab-field"><span className="cab-hidden">E-mail</span>
+            <input type="email" name="email" autoComplete="email" placeholder="Введите e-mail" required maxLength={255} value={email}
+              disabled={busy} onChange={event => setEmail(event.currentTarget.value)} /></label>
+          {turnstileSiteKey ? <TurnstileWidget action="native_email_code" siteKey={turnstileSiteKey} onToken={setCaptcha} onReady={ready} /> : null}
+          <Btn type="submit" tone="accent" busy={busy} disabled={Boolean(turnstileSiteKey && !captcha)}>Получить код</Btn>
+          <p><small>Пароль не нужен. Если аккаунта ещё нет, мы его создадим.</small></p>
         </form>
       ) : null}
-      {oauth.map(provider => (
-        <Button key={provider} type="button" outlined={emailEnabled} disabled={busy} onClick={() => openProvider(provider)}>
-          {"Войти через " + oauthProviderNames[provider]}
-        </Button>
-      ))}
-      {viaBot ? <Button type="button" outlined={emailEnabled} disabled={busy} onClick={openBot}>Войти через Telegram</Button> : null}
-      {!emailEnabled && !viaBot && oauth.length === 0 ? <p className="m-0">Вход временно недоступен. Попробуйте позже.</p> : null}
+      {!emailEnabled && !viaBot && oauth.length === 0 ? <p>Вход временно недоступен. Попробуйте позже.</p> : null}
     </div>
   );
 }

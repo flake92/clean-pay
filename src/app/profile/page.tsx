@@ -1,3 +1,5 @@
+import { V1ProfilePage } from "@/app/_components/v1-pages";
+import { remnashopV1Enabled } from "@/shared/edge/remnashop-v1-mode";
 import { Card } from "primereact/card";
 
 import { loadProfileViewModel } from "@/application/profile/load-profile";
@@ -18,6 +20,7 @@ import { redirect } from "next/navigation";
 export const dynamic = "force-dynamic";
 
 export default async function ProfilePage() {
+  if (remnashopV1Enabled(process.env)) return <V1ProfilePage />;
   const branding = getBranding();
   const model = await loadProfileViewModel(
     requestAuthProfileGateway,

@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
+import { V1NotificationsPage } from "@/app/_components/v1-pages";
+import { remnashopV1Enabled } from "@/shared/edge/remnashop-v1-mode";
 import { AppShell } from "@/app/_components/app-shell";
 import { productionNotificationFeedGateway } from "@/app/_composition/session-gateways";
 import { loadNotificationFeed } from "@/application/notifications/notification-feed";
@@ -20,6 +22,7 @@ export default async function NotificationsPage({
 }: {
   searchParams: Promise<{ item?: string | string[] }>;
 }) {
+  if (remnashopV1Enabled(process.env)) return <V1NotificationsPage />;
   const { item } = await searchParams;
   const feed = await loadNotificationFeed(productionNotificationFeedGateway);
   if (!feed.ok && feed.code === "UNAUTHORIZED") redirect(sessionRefreshPath("/notifications"));

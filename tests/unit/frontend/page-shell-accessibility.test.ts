@@ -155,7 +155,7 @@ describe("public and authentication page shell accessibility", () => {
 
   it.each([
     ["/login", "Вход", async () => LoginPage({ searchParams: Promise.resolve({}) })],
-    ["/tariffs", "Тарифы", async () => TariffsPage()],
+    ["/tariffs", "Тарифы", async () => TariffsPage({ searchParams: Promise.resolve({}) })],
     ["/support", "Поддержка", async () => SupportPage()],
   ])("composes the actual %s route with one main and one h1", async (_route, title, page) => {
     render(await page());

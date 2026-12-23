@@ -13,7 +13,7 @@ export default function SupportPage() {
   const support = loadSupportViewModel(productionSupportReader);
 
   if (remnashopV1Enabled(process.env)) {
-    return <V1Shell title="Поддержка"><SupportPanel support={support} /></V1Shell>;
+    return <V1Shell title="Поддержка" icon="headphones"><SupportPanel support={support} /></V1Shell>;
   }
   return (
     <AppShell>

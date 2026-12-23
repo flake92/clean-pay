@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { LinkButton } from "@/frontend/components/prime/link-button";
 import { isPushPromptClick } from "@/frontend/components/push-notifications-state";
 import { Button } from "@/frontend/components/sakai/form-foundation";
-import { usePushNotificationsController } from "@/frontend/hooks/use-push-notifications-controller";
+import { usePushNotificationsController, type PushApi } from "@/frontend/hooks/use-push-notifications-controller";
 
 const DISMISS_KEY = "clean-pay:push-reminder-dismissed-at";
 const ASKED_KEY = "clean-pay:push-prompt-asked-at";
@@ -40,8 +40,8 @@ function dismissedRecently() {
 // Runs the device check on every page of the cabinet: a lost subscription is
 // restored silently, and someone without notifications is offered them here,
 // not only after finding the setting in the profile.
-export function PushReminder() {
-  const { status, pending, message, enable } = usePushNotificationsController(true);
+export function PushReminder({ api }: { api?: PushApi } = {}) {
+  const { status, pending, message, enable } = usePushNotificationsController(true, api);
   const [dismissed, setDismissed] = useState(true);
 
   useEffect(() => {

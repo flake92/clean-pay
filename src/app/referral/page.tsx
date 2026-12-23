@@ -1,3 +1,5 @@
+import { V1ReferralPage } from "@/app/_components/v1-pages";
+import { remnashopV1Enabled } from "@/shared/edge/remnashop-v1-mode";
 import { Suspense } from "react";
 
 import { AppShell } from "@/app/_components/app-shell";
@@ -27,6 +29,7 @@ function ReferralLoading() {
 }
 
 export default function ReferralPage() {
+  if (remnashopV1Enabled(process.env)) return <Suspense fallback={null}><V1ReferralPage /></Suspense>;
   return (
     <AppShell requireAuth returnTo="/referral">
       <div className="flex flex-column gap-6">

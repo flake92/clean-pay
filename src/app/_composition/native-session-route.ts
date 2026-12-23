@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { canonicalV1Email } from "@/app/auth/v1/email/canonical-email";
+import { readNative } from "@/backend/integrations/remnashop/native-cabinet";
 import type { CheckoutStore, NativeSend } from "@/backend/integrations/remnashop/native-checkout";
 import {
   assertRateLimit, credentialedFetch, getEnv, loadNativeSession, nativeOrigin, readBoundedResponseText,
@@ -80,4 +81,15 @@ export const checkoutStore: CheckoutStore = {
 export function nativeChangeReply(result: { kind: "done" | "session_ended" } | { kind: "refused"; code: string }) {
   if (result.kind === "refused") return nativeReply(409, { code: result.code });
   return nativeReply(result.kind === "done" ? 204 : 401);
+}
+
+/** A page of the cabinet: one read of the shop, cut down to the fields of the answer's schema. */
+export function nativeReadRoute<S extends z.ZodType, A extends z.ZodType<object>>(
+  options: { schema: S; action: string; limit: number; path: (input: z.infer<S>) => string; answer: A },
+) {
+  return nativeSessionRoute(options, async ({ input, send }) => {
+    const result = await readNative(send, options.path(input), options.answer);
+    if (result.data) return nativeReply(200, result.data);
+    return nativeReply(result.status === 401 ? 401 : result.status === 404 ? 404 : 502);
+  });
 }

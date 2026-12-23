@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { safeRedirectPath } from "@/shared/auth/redirect-policy";
 import type { OAuthProvider } from "@/shared/auth/oauth-providers";
-import { FormMessage } from "./v1-message";
+import { buttonClass, FormMessage } from "./v1-ui";
 import { postSignIn } from "./v1-sign-in-request";
 
 export const oauthRedirectKey = "clean-pay:oauth-redirect";
@@ -36,9 +36,9 @@ export function V1OAuthReturn({ provider }: { provider: OAuthProvider }) {
     })();
   }, [provider]);
   return (
-    <div className="flex flex-column gap-3">
-      {error ? <><FormMessage text={error} /><a className="p-button justify-content-center no-underline" href="/login">Вернуться ко входу</a></>
-        : <p className="m-0" role="status">Подождите несколько секунд…</p>}
+    <div className="cab-stack">
+      {error ? <><FormMessage text={error} /><a className={buttonClass("accent")} href="/login">Вернуться ко входу</a></>
+        : <p role="status">Подождите несколько секунд…</p>}
     </div>
   );
 }

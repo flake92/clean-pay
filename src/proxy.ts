@@ -40,7 +40,7 @@ import {
 import { REFERRAL_ATTRIBUTION_COOKIE_NAME } from "@/shared/domain/referrals";
 import { buildContentSecurityPolicy } from "@/shared/security/content-security-policy";
 import { remnashopV1Enabled } from "@/shared/edge/remnashop-v1-mode";
-import { remnashopV1RouteDecision } from "@/shared/edge/remnashop-v1-route-policy";
+import { remnashopV1PrivatePage, remnashopV1RouteDecision } from "@/shared/edge/remnashop-v1-route-policy";
 import { needsNativeCabinetServerGate, needsReleaseCabinetCheckoutGate } from "@/shared/edge/native-cabinet-preview";
 
 if (!removedBrowserTransportPaths.includes('/api/bff/payments/status')) {
@@ -213,7 +213,7 @@ async function remnashopV1Response(
     if (!mutation.ok) return secureResponse(new NextResponse(null, { status: mutation.status }), security);
   }
   const response = continueRequest(security);
-  if (pathname === "/login" || pathname === "/cabinet" || pathname === "/payment/result") {
+  if (remnashopV1PrivatePage(pathname)) {
     response.headers.set("cache-control", "private, no-store");
   }
   return response;
