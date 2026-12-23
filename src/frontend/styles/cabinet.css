@@ -60,6 +60,7 @@ html:has(.cab[data-theme="light"]) {
   --cab-glow-b: rgb(214 208 244 / 0.6);
   --cab-glow-c: rgb(190 232 232 / 0.7);
 }
+html:has(.cab) { scroll-padding: 1rem 0 calc(6rem + env(safe-area-inset-bottom)); }
 html:has(.cab) body { margin: 0; background: transparent; color: var(--cab-text); }
 
 .cab { min-height: 100dvh; font-size: 0.95rem; line-height: 1.45; color: var(--cab-text); isolation: isolate; }
@@ -358,7 +359,8 @@ ol.cab-how li::before { content: counter(how); grid-row: span 2; display: grid; 
 /* Shared pieces that keep their own markup: support contacts, the push reminder, the install button */
 .cab .p-card, .cab .push-reminder { border-radius: 1.75rem; background: var(--cab-glass); box-shadow: var(--cab-glass-shadow); border: 0; color: var(--cab-text); }
 .cab .push-reminder { margin-bottom: 1.1rem; }
-html .cab .push-reminder .p-button:not(.p-button-text) { background: var(--cab-accent); color: var(--cab-on-accent); box-shadow: none; }
+/* The site-wide rule for a filled button lists every PrimeReact kind, so only !important is stronger. */
+.cab .p-button:not(.p-button-outlined, .p-button-secondary, .p-button-text) { background: var(--cab-accent) !important; color: var(--cab-on-accent) !important; box-shadow: none !important; }
 .cab .p-card-title { color: var(--cab-text); font-size: 1.05rem; }
 .cab-guest .p-card { text-align: left; }
 .cab .p-button .p-button-label { flex: none; }
