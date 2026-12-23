@@ -1116,18 +1116,29 @@ cp_check_operation_lock() {
 }
 
 # Checks, before the backup, the space deploy.sh will demand at install time:
-# its threshold plus the new images. Runs the same safe cleanup deploy.sh would
-# and drops older release images (keeping the running one), so an update never
-# starts unless it can finish.
+# its threshold plus the new images, so an update never starts unless it can
+# finish. Cleans up cheapest first and stops as soon as there is room: day-old
+# build cache, then all of it (several updates in one day leave gigabytes of
+# fresh cache; it only makes the next build slower), and only then the older
+# release images, which are what a rollback uses. The running one always stays.
 cp_ensure_disk_space() {
   local current_image=$1 min need free
   min=$(cp_env CLEAN_PAY_MIN_FREE_DISK_MB 8192)
   need=$((min + CP_BUILD_SPACE_MB))
   free=$(free_mb "$ROOT_DIR")
   if [ "${free:-0}" -lt "$need" ]; then
-    note "Свободно $(human_mb "${free:-0}"), нужно ≥ $(human_mb "$need") — очищаю кэш сборки и старые образы…"
+    note "Свободно $(human_mb "${free:-0}"), нужно ≥ $(human_mb "$need") — очищаю кэш сборки…"
     docker builder prune -af --filter until=24h >/dev/null 2>&1 || true
     docker image prune -f >/dev/null 2>&1 || true
+    free=$(free_mb "$ROOT_DIR")
+  fi
+  if [ "${free:-0}" -lt "$need" ]; then
+    note 'Места всё ещё мало — удаляю и свежий кэш сборки (следующая сборка будет дольше)…'
+    docker builder prune -af >/dev/null 2>&1 || true
+    free=$(free_mb "$ROOT_DIR")
+  fi
+  if [ "${free:-0}" -lt "$need" ]; then
+    note 'Кэша не хватило — удаляю образы прежних версий…'
     cp_prune_release_images "${current_image##*:}" "${current_image##*:}" \
       "${current_image%:*}" "$(cp_env CLEAN_PAY_MIGRATION_IMAGE clean-pay-prod-migration:local | sed 's/:[^:]*$//')"
     free=$(free_mb "$ROOT_DIR")
