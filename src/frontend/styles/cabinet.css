@@ -87,6 +87,8 @@ html:has(.cab) body { margin: 0; background: transparent; color: var(--cab-text)
 .cab :focus-visible { outline: 2px solid var(--cab-accent); outline-offset: 2px; }
 .cab-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .cab-pre { white-space: pre-line; overflow-wrap: anywhere; }
+.cab-document summary { padding: 0.5rem 0; font-weight: 700; cursor: pointer; }
+.cab-document .cab-pre { max-height: 45dvh; overflow-y: auto; padding: 1rem; border: 1px solid var(--cab-line); border-radius: 1rem; }
 .cab-skip { position: fixed; top: -5rem; left: 1rem; z-index: 60; padding: 0.6rem 1rem; border-radius: 99px; background: var(--cab-accent); color: var(--cab-on-accent); }
 .cab-skip:focus { top: 1rem; }
 

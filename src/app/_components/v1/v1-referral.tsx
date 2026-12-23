@@ -19,7 +19,7 @@ function HowItWorks({ referral, onClose }: { referral: NonNullable<Overview["ref
       <ol className="cab-how">
         <li><strong>Поделитесь ссылкой</strong><span>Отправьте её другу или покажите QR-код.</span></li>
         <li><strong>Друг регистрируется по ссылке</strong><span>{program && program.invitee_reward_amount > 0
-          ? `И сразу получает ${rewardText(program.invitee_reward_type, program.invitee_reward_amount)}.` : "И закрепляется за вами."}</span></li>
+          ? `${program.invitee_reward_trigger === "FIRST_PURCHASE" ? "После первой оплаты он получит" : "И сразу получает"} ${rewardText(program.invitee_reward_type, program.invitee_reward_amount)}.` : "И закрепляется за вами."}</span></li>
         <li><strong>Друг оплачивает подписку</strong><span>{levels[0] ? `Вы получаете: ${levels[0].terms}. ` : ""}{program?.accrual_strategy === "FIRST_PAYMENT"
           ? "Только за его первую оплату." : "За каждую оплату: покупку, продление и смену тарифа."}</span></li>
         <li><strong>{program?.reward_type === "POINTS" ? "Обменяйте баллы" : "Примените бонусные дни"}</strong><span>{program?.reward_type === "POINTS"
@@ -28,6 +28,51 @@ function HowItWorks({ referral, onClose }: { referral: NonNullable<Overview["ref
       {levels.length > 1 ? <><p>Друзья ваших друзей тоже приносят награду:</p><ul className="cab-how">{levels.slice(1).map(row => <li key={row.level}>{row.level} уровень: {row.terms}</li>)}</ul></> : null}
       <p><small>Пригласить можно того, кто ещё не пользуется сервисом. Пробные подписки наград не приносят, а при возврате платежа награда за него отменяется.</small></p>
     </Dialog>
+  );
+}
+
+type Invite = { token: string; expires_at: string };
+/** RemnaShop 1.3 may give every friend a link of their own, good for one registration. */
+function OneTimeLinks({ inviteBase, bot, limit }: { inviteBase: string; bot: string | null; limit: number }) {
+  const [links, setLinks] = useState<Invite[] | null>(null);
+  const [qr, setQr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const load = useCallback(async () => {
+    const { data } = await callV1<{ items: Invite[] }>(root + "/links");
+    if (data) { setLinks(data.items); setError(""); } else setError("Не удалось загрузить ссылки.");
+  }, []);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- the state is set after the request
+  useEffect(() => { void load(); }, [load]);
+  async function create() {
+    setBusy(true); setError("");
+    const result = await callV1<{ code?: string }>(root + "/links/create");
+    // A lost answer may have made a link already, so the list is read again in any case.
+    await load();
+    if (result.status !== 204) setError(reason(result.data?.code));
+    setBusy(false);
+  }
+  const full = links !== null && links.length >= limit;
+  return (
+    <>
+      <p>Каждая ссылка подходит одному другу. Для следующего создайте новую.</p>
+      {links?.map(({ token, expires_at }) => {
+        const until = `до ${new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).format(new Date(expires_at))}`;
+        const link = `${inviteBase}/invite/${token}`;
+        return (
+          <div key={token} className="cab-stack">
+            <CopyField label="Ссылка для браузера" value={link} hint={`Для браузера, ${until}`} />
+            {bot ? <CopyField label="Ссылка для Telegram" value={`https://t.me/${bot}?start=ref_${token}`} hint={`Для Telegram, ${until}`} /> : null}
+            <Btn className="is-small" icon="qrcode" onClick={() => setQr(link)}>QR-код</Btn>
+          </div>
+        );
+      })}
+      <FormMessage text={error} />
+      {links ? <Btn tone="primary" icon="plus" busy={busy} disabled={full} onClick={create}>Создать ссылку</Btn>
+        : error ? <Btn icon="refresh" onClick={() => void load()}>Повторить</Btn> : <p role="status">Загружаем ссылки…</p>}
+      {full ? <p><small>Одновременно действует не больше {limit}. Новую можно создать, когда одной из них воспользуются или её срок закончится.</small></p> : null}
+      {qr ? <Dialog title="Покажите код другу" icon="qrcode" onClose={() => setQr(null)}><Qr text={qr} label="QR-код вашего приглашения" /></Dialog> : null}
+    </>
   );
 }
 
@@ -114,7 +159,9 @@ export function V1Referral({ inviteBase }: { inviteBase: string }) {
   const [ask, question] = useConfirm();
   if (!overview && !failed) return <Loading label="Загружаем приглашения…" blocks={3} />;
   const referral = overview?.referral;
-  if (!overview || !referral?.referral_code) {
+  // With one-time links, or with the program off, RemnaShop 1.3 sends no permanent code.
+  const oneTime = referral?.program?.link_mode === "ONE_TIME";
+  if (!overview || !referral || (!referral.referral_code && !oneTime && referral.program?.enabled !== false)) {
     return <Card title="Приглашения временно недоступны"><p>Попробуйте открыть страницу чуть позже.</p><Btn icon="refresh" onClick={() => refreshOverview(true)}>Повторить</Btn></Card>;
   }
   const { program, counts_by_level: levels = {} } = referral;
@@ -123,7 +170,7 @@ export function V1Referral({ inviteBase }: { inviteBase: string }) {
       {referral.bonus_days > 0 ? <Btn tone="accent" onClick={() => setOpen("days")}>Применить дни</Btn> : null}
       {open === "days" ? <RedeemDays overview={overview} onClose={() => setOpen(null)} /> : null}</Card>;
   }
-  const code = encodeURIComponent(referral.referral_code);
+  const code = encodeURIComponent(referral.referral_code ?? "");
   const link = `${inviteBase}/invite/${code}`;
   const bot = overview.shop?.bot_username ? `https://t.me/${overview.shop.bot_username}?start=ref_${code}` : null;
   const terms = program ? rewardTerms(program) : null;
@@ -144,13 +191,14 @@ export function V1Referral({ inviteBase }: { inviteBase: string }) {
     <div className="cab-stack">
       <Card title="Приглашайте друзей" icon="gift">
         {terms ? <p>Получайте {terms}</p> : null}
+        {oneTime ? <OneTimeLinks inviteBase={inviteBase} bot={overview.shop?.bot_username ?? null} limit={program?.invite_max_active ?? 1} /> : <>
         <CopyField label="Ссылка для браузера" value={link} hint="Для браузера" />
         {bot ? <CopyField label="Ссылка для Telegram" value={bot} hint="Для Telegram" /> : null}
         <div className="cab-actions is-wide">
           {typeof navigator !== "undefined" && "share" in navigator ? <Btn tone="primary" icon="share-alt" onClick={share}>Поделиться</Btn> : null}
           <Btn tone="accent" icon="qrcode" onClick={() => setOpen("qr")}>Открыть QR-код</Btn>
           {overview.shop?.referral_reset_enabled === false ? null : <Btn icon="refresh" busy={busy} onClick={reset}>Новая ссылка</Btn>}
-        </div>
+        </div></>}
         <FormMessage text={message?.text ?? ""} tone={message?.tone} />
       </Card>
       <Card title={`Всего приглашённых: ${counts.reduce((sum, row) => sum + row.count, 0)}`}>

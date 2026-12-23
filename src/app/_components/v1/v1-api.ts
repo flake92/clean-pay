@@ -87,6 +87,10 @@ const reasons: Record<string, string> = {
   NAME_INVALID: "В имени должны быть буквы или цифры.",
   PUSH_ENDPOINT_NOT_ALLOWED: "Этот браузер использует неподдерживаемый сервис уведомлений.",
   PERMISSION_DENIED: "Сотрудники меняют это в панели управления магазина.",
+  REFERRAL_INVITE_LIMIT: "Сначала дождитесь, пока друг воспользуется одной из ссылок или её срок закончится.",
+  REFERRAL_INVITES_DISABLED: "Одноразовые ссылки больше не используются. Обновите страницу.",
+  SAVED_METHOD_NOT_FOUND: "Этот способ оплаты уже удалён.",
+  SAVED_METHOD_CHARGING: "Сейчас по нему идёт оплата. Попробуйте через несколько минут.",
   RATE_LIMITED: "Слишком много попыток. Подождите минуту.",
 };
 export const reason = (code: string | undefined) => (code && reasons[code]) || "Не получилось. Попробуйте ещё раз чуть позже.";

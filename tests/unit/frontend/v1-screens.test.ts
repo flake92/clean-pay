@@ -4,9 +4,10 @@ import { createElement } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { V1Cabinet } from "@/app/_components/v1/v1-cabinet";
+import { ConsentGate, forgetConsent } from "@/app/_components/v1/v1-consent";
 import { appLink, detectPlatform, V1Connect } from "@/app/_components/v1/v1-connect";
 import { feedTarget } from "@/app/_components/v1/v1-notifications";
-import { V1Payments } from "@/app/_components/v1/v1-payments";
+import { SavedMethods, V1Payments } from "@/app/_components/v1/v1-payments";
 import { V1Referral } from "@/app/_components/v1/v1-referral";
 import { forgetOverview, type Subscription } from "@/app/_components/v1/v1-store";
 import { rewardTerms, subscriptionNotice, traffic } from "@/app/_components/v1/v1-subscription";
@@ -17,7 +18,7 @@ const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh: vi.fn() }), usePathname: () => "/cabinet" }));
 
 const root = "/auth/v1/session";
-const answers: Record<string, (body: Record<string, unknown>) => Response> = {};
+const answers: Record<string, (body: Record<string, unknown>) => Response | Promise<Response>> = {};
 const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
   const answer = answers[path];
   return answer ? answer(init?.body ? JSON.parse(String(init.body)) : {}) : new Response(null, { status: 502 });
@@ -43,7 +44,7 @@ beforeEach(() => {
   for (const key of Object.keys(answers)) delete answers[key];
   answers[root + "/overview"] = overview([subscription()]);
 });
-afterEach(() => { cleanup(); forgetOverview(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); forgetOverview(); forgetConsent(); vi.unstubAllGlobals(); });
 
 it("shows what is left and disconnects a device by its own id", async () => {
   const devices = `${root}/subscriptions/devices`;
@@ -175,4 +176,70 @@ it("switches automatic renewal off from its line", async () => {
   render(createElement(V1Cabinet));
   fireEvent.click(await screen.findByRole("button", { name: "Выключить автопродление" }));
   await waitFor(() => expect(calls(path + "/set")).toEqual([{ subscription_id: 7, enabled: false }]));
+});
+
+it("explains a pause, still offers a renewal and hides what cannot work", async () => {
+  const held = subscription({ status: "DISABLED", held: true, hold_until: "2027-01-05T10:00:00Z", hold_reason: "SHARING" });
+  expect(subscriptionNotice(held)).toMatchObject({ title: "Подписка на паузе до 5 января 2027 г.", action: "support" });
+  expect(subscriptionNotice(held)?.hint).toContain("Доступом пользуются другие люди. ");
+  expect(subscriptionNotice({ ...held, hold_until: null, hold_reason: "SOMETHING_NEW" })).toMatchObject({ title: "Подписка на паузе", hint: "Есть вопросы? Напишите в поддержку" });
+  expect(subscriptionNotice({ ...held, hold_comment: "Ждём ответа банка." })?.hint).toContain("Ждём ответа банка. Есть");
+  answers[root + "/overview"] = overview([held]);
+  render(createElement(V1Cabinet));
+  expect(await screen.findByText("Продлить")).toBeTruthy();
+  expect(screen.queryByText("Подключить к устройству")).toBeNull();
+});
+
+it("makes a separate link for every friend when the shop asks for it", async () => {
+  answers[root + "/overview"] = async () => {
+    const body = await overview([subscription()])().json();
+    body.referral.referral_code = null;
+    Object.assign(body.referral.program, { link_mode: "ONE_TIME", invite_max_active: 1, invitee_reward_trigger: "FIRST_PURCHASE" });
+    return Response.json(body);
+  };
+  let items: object[] = [];
+  answers[root + "/invitations/links"] = () => Response.json({ items });
+  answers[root + "/invitations/links/create"] = () => { items = [{ token: "ABCDEF123456", expires_at: "2027-01-05T10:00:00Z" }]; return new Response(null, { status: 204 }); };
+  answers[root + "/invitations/friends"] = () => Response.json({ items: [], total: 0 });
+  render(createElement(V1Referral, { inviteBase: "https://pay.test" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Создать ссылку" }));
+  expect(await screen.findByDisplayValue("https://pay.test/invite/ABCDEF123456")).toBeTruthy();
+  expect(screen.getByDisplayValue("https://t.me/shop_bot?start=ref_ABCDEF123456")).toBeTruthy();
+  expect(screen.queryByDisplayValue(/ann002/u)).toBeNull();
+  expect((screen.getByRole("button", { name: "Создать ссылку" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByText("Как это работает?"));
+  expect(await screen.findByText("После первой оплаты он получит 3 дня.")).toBeTruthy();
+});
+
+it("removes a saved card only after a warning about auto-renewal", async () => {
+  let items = [{ id: 4, kind: "BANK_CARD", last4: "4444", expiry_month: 3, expiry_year: 2029, auto_renew_subscription_ids: [7] }];
+  answers[root + "/saved-methods"] = () => Response.json({ items });
+  answers[root + "/saved-methods/remove"] = () => { items = []; return new Response(null, { status: 204 }); };
+  render(createElement(SavedMethods));
+  expect(await screen.findByText("до 03/29 · используется для автопродления")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Удалить: Банковская карта •• 4444" }));
+  expect(await screen.findByText(/Автопродление, которое на нём держится, выключится/u)).toBeTruthy();
+  expect(calls(root + "/saved-methods/remove")).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "Удалить", hidden: true }));
+  await waitFor(() => expect(screen.queryByText("Сохранённые способы оплаты")).toBeNull());
+  expect(calls(root + "/saved-methods/remove")).toEqual([{ id: 4 }]);
+});
+
+it("holds the cabinet until the documents are accepted, one step after another", async () => {
+  const steps = [[{ revision_id: 3, kind: "USER_AGREEMENT", title: "Соглашение", body: "Текст" }],
+    [{ revision_id: 5, kind: "PERSONAL_DATA_CONSENT", title: "Согласие", body: "Данные" }], []];
+  answers[root + "/consents"] = () => Response.json({ items: steps[0], is_update: false });
+  answers[root + "/consents/accept"] = () => { steps.shift(); return new Response(null, { status: 204 }); };
+  render(createElement(ConsentGate, { onSignOut: vi.fn() }, "Кабинет"));
+  fireEvent.click(await screen.findByRole("button", { name: "Принимаю" }));
+  expect(screen.queryByText("Кабинет")).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: "Даю согласие" }));
+  expect(await screen.findByText("Кабинет")).toBeTruthy();
+  expect(calls(root + "/consents/accept")).toEqual([{ revision_ids: [3] }, { revision_ids: [5] }]);
+});
+
+it("does not close the cabinet when the shop does not say what to accept", async () => {
+  render(createElement(ConsentGate, { onSignOut: vi.fn() }, "Кабинет"));
+  await waitFor(() => expect(calls(root + "/consents")).toHaveLength(1));
+  expect(screen.getByText("Кабинет")).toBeTruthy();
 });

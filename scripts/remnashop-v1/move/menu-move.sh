@@ -9,7 +9,7 @@
 
 MV_DIR="$ROOT_DIR/scripts/remnashop-v1/move"
 MV_STATE="$ROOT_DIR/deploy/prod/move.env"
-MV_VERSION=v1.2.1
+MV_VERSION=v1.3.0
 MV_COMPOSE_SHA256=658b06ce54209ab90443b90b5d228c4bb6b28d0523173e304c5710d449afa687
 MV_PANEL_VERSION=3.4.11
 MV_MINI_APP_VERSION=4.0.1
@@ -292,7 +292,10 @@ mv_write_stack() {
   chmod 700 "$dir"
   # The image's user is not root and writes here.
   mkdir -p "$dir/logs" "$dir/backups"; chmod 777 "$dir/logs" "$dir/backups"
-  if [ -f "$dir/docker-compose.yml" ]; then ok "$dir/docker-compose.yml уже есть — оставляю"
+  if [ -f "$dir/docker-compose.yml" ]; then
+    # Prepared by an earlier menu and not moved yet: the file is the same, only the pinned version is older.
+    sed -i -E "s#(remnashop/remnashop:)v1\.2\.1(-telegram)?\$#\1$MV_VERSION\2#" "$dir/docker-compose.yml"
+    ok "$dir/docker-compose.yml уже есть — оставляю"
   else
     tmp=$(mktemp "$dir/compose.XXXXXX")
     curl -fsSL --max-time 60 -o "$tmp" \

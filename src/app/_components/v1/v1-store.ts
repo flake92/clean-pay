@@ -8,10 +8,12 @@ export type Subscription = {
   id: number; status: "ACTIVE" | "LIMITED" | "EXPIRED" | "DISABLED"; is_trial: boolean; is_unlimited: boolean;
   expire_at: string; grace_until?: string | null; effective_traffic_limit: number; effective_device_limit: number;
   used_traffic?: number | null; plan_name: string; plan_id: number; paused_by_channel_leave: boolean; traffic_limit_strategy?: string;
+  held?: boolean; hold_until?: string | null; hold_reason?: string | null; hold_comment?: string | null;
 };
 export type ReferralProgram = {
   enabled: boolean; reward_type: "POINTS" | "EXTRA_DAYS"; reward_strategy: string; accrual_strategy: string;
   reward_amounts: Record<string, string>; max_level: number; invitee_reward_type: "POINTS" | "EXTRA_DAYS"; invitee_reward_amount: number;
+  invitee_reward_trigger?: string; link_mode?: string; invite_max_active?: number;
 };
 export type Overview = {
   profile: { id: number; email: string | null; name?: string | null; personal_discount?: number; purchase_discount?: number; loyalty_discount?: number };
@@ -20,7 +22,7 @@ export type Overview = {
   trial: { plan_name?: string | null; duration_days?: number | null } | null;
   shop?: {
     max_active_subscriptions: number | null; payments_enabled: boolean; device_single_reset_enabled: boolean;
-    device_all_reset_enabled: boolean; link_reset_enabled: boolean; referral_reset_enabled: boolean;
+    device_all_reset_enabled: boolean; link_reset_enabled: boolean; device_all_reset_changes_link?: boolean; referral_reset_enabled: boolean;
     bot_username: string | null; channel_url: string | null; support_telegram: string | null; support_url: string | null;
   } | null;
   unread?: number;

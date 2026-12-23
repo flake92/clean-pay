@@ -41,6 +41,21 @@ export const legalDocuments = z.object({
   items: z.array(z.object({ kind: z.string().max(40), title: z.string().max(300), body: z.string().max(400_000) })).max(20),
 });
 
+/** Documents the customer has to agree to before going on. */
+export const pendingDocuments = z.object({
+  items: z.array(z.object({ revision_id: id, kind: z.string().max(40), title: z.string().max(300), body: z.string().max(400_000) })).max(20),
+  is_update: z.boolean(),
+});
+
+/** One-time invitations of RemnaShop 1.3 that nobody has used yet. */
+export const invitationLinks = z.object({ items: z.array(z.object({ token: z.string().regex(/^[A-Za-z0-9]{1,16}$/u), expires_at: date })).max(100) });
+
+export const savedMethods = z.object({ items: z.array(z.object({
+  id, kind: z.string().max(40).nullable(), last4: z.string().max(4).nullable(),
+  expiry_month: z.number().int().nullable(), expiry_year: z.number().int().nullable(),
+  auto_renew_subscription_ids: z.array(id).max(100),
+})).max(100) });
+
 /** A button of the guide may open an app or a shop page, never run a script here. */
 export const safeAppTemplate = (value: string) => /^[a-z][a-z0-9+.-]{1,40}:\/\//iu.test(value)
   && !/^(?:javascript|data|vbscript|file|blob):/iu.test(value);

@@ -18,7 +18,7 @@ import { V1Frame } from "./v1/v1-frame";
 import { V1Login } from "./v1/v1-login";
 import { V1Notifications } from "./v1/v1-notifications";
 import { V1PaymentResult } from "./v1/v1-payment-result";
-import { V1Payments } from "./v1/v1-payments";
+import { SavedMethods, V1Payments } from "./v1/v1-payments";
 import { V1Profile } from "./v1/v1-profile";
 import { V1Referral } from "./v1/v1-referral";
 import { V1SupportChat } from "./v1/v1-support-chat";
@@ -115,7 +115,7 @@ export async function V1ProfilePage() {
 
 export async function V1PaymentsPage() {
   const session = await customerSession("/profile/payments");
-  return <V1Shell title="История платежей" back="/profile" session={session}><V1Payments /></V1Shell>;
+  return <V1Shell title="История платежей" back="/profile" session={session}><div className="cab-stack"><SavedMethods /><V1Payments /></div></V1Shell>;
 }
 
 export async function V1NotificationsPage() {
@@ -123,7 +123,7 @@ export async function V1NotificationsPage() {
   return <V1Shell title="Уведомления" back="/cabinet" session={session}><V1Notifications /></V1Shell>;
 }
 
-export async function V1LoginPage({ redirectTo, ended }: { redirectTo: string; ended: boolean }) {
+export async function V1LoginPage({ redirectTo, ended, spentInvite = false }: { redirectTo: string; ended: boolean; spentInvite?: boolean }) {
   if (!ended) {
     const session = await currentSession();
     if (session && session !== "unknown") redirect(redirectTo);
@@ -131,6 +131,7 @@ export async function V1LoginPage({ redirectTo, ended }: { redirectTo: string; e
   const { email, telegram, oauth } = await loadNativeSignInMethods();
   return (
     <V1Shell guest session={null} title="Войти или зарегистрироваться" hint="Подключайте свои устройства, следите за подпиской и трафиком, приглашайте друзей.">
+      {spentInvite ? <p className="cab-note">Эта ссылка-приглашение уже использована или устарела. Попросите у друга новую или войдите без приглашения.</p> : null}
       <V1Login redirectTo={redirectTo} email={email.kind === "available"} telegram={telegram} oauth={oauth}
         turnstileSiteKey={email.kind === "available" ? email.turnstileSiteKey : undefined} />
     </V1Shell>

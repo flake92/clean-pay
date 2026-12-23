@@ -7,7 +7,7 @@ set -Eeuo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd -- "$here/../../../.." && pwd)
 work=${WORK_DIR:?}; fork=${FORK_SOURCE:?}; stock=${STOCK_SOURCE:?}
-image=ghcr.io/remnashop/remnashop:v1.2.1@sha256:06083bc8a55d729f3121264fbf0a30756e41e150b14ebbb479aad3876ce0338b
+image=ghcr.io/remnashop/remnashop:v1.3.0@sha256:b0f461a4ed762e793602b73d9aa9b29a5a72bad4e15fb4e4874e019a6ef97fed
 panel_2=ghcr.io/remnawave/backend:2.8.1@sha256:361f9bb0b183d4fcefea2f1f7163db490e2aa1ec3b4bdde016a9ab9229ce956b
 panel_3=ghcr.io/remnawave/backend:3.4.11@sha256:a5b9f81fe2cfacec1c41bd2bb43fa1a5980228b81aa2e744be4adffa3a00135b
 panel() { PANEL_IMAGE=$1 docker compose -f "$work/docker-compose.panel.yml" "${@:2}"; }
@@ -77,7 +77,7 @@ original() { docker exec remnashop-db pg_dump -U remnashop -d remnashop | grep -
 
 say "The move, step by step as in the instructions"
 cp "$stock/docker-compose.prod.external.yml" "$work/v1/docker-compose.yml"
-sed -i "s|image: ghcr.io/remnashop/remnashop:latest\$|image: $image|; s|:latest-telegram\$|:v1.2.1-telegram|" "$work/v1/docker-compose.yml"
+sed -i "s|image: ghcr.io/remnashop/remnashop:latest\$|image: $image|; s|:latest-telegram\$|:v1.3.0-telegram|" "$work/v1/docker-compose.yml"
 # Taken from the instructions themselves, so that they stay correct.
 # shellcheck disable=SC2016 # Markdown fences, not a command substitution.
 sed -n '/^   ```yaml$/,/^   ```$/p' "$root/docs/remnashop-1.2-move.ru.md" | sed '1d;$d;s/^   //' >"$work/v1/docker-compose.override.yml"

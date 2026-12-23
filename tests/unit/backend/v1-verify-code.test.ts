@@ -6,7 +6,8 @@ import { assertRateLimit } from "@/backend/limits/rate-limit";
 
 vi.mock("@/backend/cache/redis", () => ({ redisCommand: vi.fn() }));
 vi.mock("@/backend/limits/rate-limit", () => ({ assertRateLimit: vi.fn() }));
-vi.mock("@/backend/config/env", () => ({ getEnv: () => ({ publicAppUrl: "https://app.test" }) }));
+vi.mock("@/backend/config/env", () => ({ getEnv: () => ({ publicAppUrl: "https://app.test",
+  webRefreshKeyring: { primary: { id: "fixture", secret: "synthetic-encryption-key" }, previous: [] } }) }));
 const fetchMock = vi.fn();
 const proof = "a".repeat(64);
 const cookie = "__Host-cleanpay-v1-attempt=" + proof;
@@ -119,4 +120,20 @@ it("gives a mistyped code another try in v1 mode, but never a used one", async (
   expect(response.status).toBe(422);
   expect(response.headers.getSetCookie()).toEqual([]);
   expect(redisCommand).toHaveBeenNthCalledWith(2, ["SET", key, stored, "NX", "EX", 600]);
+});
+
+it("shows the shop its mark of a known browser and keeps the one it issues", async () => {
+  vi.stubEnv("CLEAN_PAY_REMNASHOP_API", "v1"); vi.stubEnv("CLEAN_PAY_V1_PROXY_SECRET", "p".repeat(32));
+  const mark = (digit: string) => "1800000000." + digit.repeat(64);
+  const answer = issued(); answer.headers.append("set-cookie", `cabinet_email_device=${mark("b")}; HttpOnly`);
+  fetchMock.mockResolvedValueOnce(answer).mockResolvedValueOnce(Response.json({ id: 12, email: "firstlast@gmail.com" }));
+  vi.mocked(redisCommand).mockResolvedValueOnce(stored).mockResolvedValue("OK");
+  const response = await post(undefined, { cookie: `${cookie}; __Host-cleanpay-v1-known=${mark("c")}; other=1` });
+  expect(response.status).toBe(204);
+  expect(new Headers(fetchMock.mock.calls[0][1].headers).get("cookie")).toBe("cabinet_email_device=" + mark("c"));
+  expect(response.headers.getSetCookie().find(value => value.startsWith("__Host-cleanpay-v1-known="))).toMatch(new RegExp(`${mark("b")}.*HttpOnly`, "u"));
+  fetchMock.mockReset().mockResolvedValueOnce(new Response(null, { status: 400 }));
+  vi.mocked(redisCommand).mockResolvedValueOnce(stored);
+  await post(undefined, { cookie: `${cookie}; __Host-cleanpay-v1-known=x\ty` });
+  expect(new Headers(fetchMock.mock.calls[0][1].headers).get("cookie")).toBeNull();
 });

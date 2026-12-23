@@ -156,14 +156,14 @@ export function V1Cabinet() {
           <div className="cab-tiles is-actions">
             {isUsable(chosen) ? <Link className="cab-tile is-main" href={`/connect?subscription=${chosen.id}`} prefetch={false}><span className="cab-dot"><Icon name="link" /></span><span>Подключить к устройству</span></Link> : null}
             {chosen.is_trial ? <Link className="cab-tile" href="/tariffs" prefetch={false}><span className="cab-dot is-accent"><Icon name="shopping-cart" /></span><span>Оформить</span></Link> : null}
-            {!chosen.is_unlimited && !chosen.is_trial && chosen.status !== "DISABLED" ? <Link className="cab-tile" href={`/tariffs?renew=${chosen.id}`} prefetch={false}><span className="cab-dot is-accent"><Icon name="sync" /></span><span>Продлить</span></Link> : null}
-            {!chosen.is_trial && chosen.status === "ACTIVE" ? <Link className="cab-tile" href={`/tariffs?change=${chosen.id}`} prefetch={false}><span className="cab-dot is-accent"><Icon name="sliders-h" /></span><span>Сменить тариф</span></Link> : null}
+            {!chosen.is_unlimited && !chosen.is_trial && (chosen.status !== "DISABLED" || chosen.held) ? <Link className="cab-tile" href={`/tariffs?renew=${chosen.id}`} prefetch={false}><span className="cab-dot is-accent"><Icon name="sync" /></span><span>Продлить</span></Link> : null}
+            {!chosen.is_trial && isUsable(chosen) ? <Link className="cab-tile" href={`/tariffs?change=${chosen.id}`} prefetch={false}><span className="cab-dot is-accent"><Icon name="sliders-h" /></span><span>Сменить тариф</span></Link> : null}
             <Tile icon="percentage" label="Промокод" onClick={() => setPromocode(true)} />
           </div>
           <InstallCard />
           {chosen.is_trial ? null : <V1AutoRenew key={`renew-${chosen.id}`} subscriptionId={chosen.id} />}
           <V1Devices key={`devices-${chosen.id}`} subscriptionId={chosen.id} limit={chosen.effective_device_limit}
-            canRemove={shop?.device_single_reset_enabled ?? true} canClear={shop?.device_all_reset_enabled ?? true}
+            canRemove={shop?.device_single_reset_enabled ?? true} canClear={shop?.device_all_reset_enabled ?? true} keepsLink={shop?.device_all_reset_changes_link === false}
             onCount={count => setDevices(value => value[chosen.id] === count ? value : { ...value, [chosen.id]: count })} />
         </>
       ) : (
