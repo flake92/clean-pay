@@ -661,6 +661,10 @@ mv_rollback() {
   title 'Откат переезда' 'Прежний магазин, панель 2.x и Clean Pay — как до начала'
   [ "$stage" -ge 1 ] || { ok 'Переезд через меню не начинался: откатывать нечего.'; return 0; }
   need_docker
+  # RemnaShop's cabinet cannot work with the old shop.
+  if declare -F cab_current >/dev/null && [ "$(cab_current)" = remnashop ]; then
+    die 'Клиенты видят кабинет RemnaShop. Сначала верните кабинет Clean Pay (пункт 20), затем повторите откат.'
+  fi
   payments=$(mv_new_payments)
   if [ "$payments" != 0 ]; then
     warn "Оплат в новом магазине: $payments. При откате они и новые клиенты ПРОПАДУТ из магазина и панели."
