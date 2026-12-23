@@ -130,7 +130,7 @@ export function V1Account({ name, onChanged }: { name: string; onChanged(): void
         {!items ? <p role="status">Загружаем способы входа…</p> : null}
         <ul>
           {items?.filter(item => item.linked || (item.editable && (item.kind === "EMAIL" || item.kind === "TELEGRAM"))).map(item => (
-            <Row key={item.kind} icon={<Icon name={icons[item.kind]} />} title={names[item.kind]} hint={item.linked ? item.label : "Не подключено"}
+            <Row key={item.kind} icon={<span data-brand={item.kind}><Icon name={icons[item.kind]} /></span>} title={names[item.kind]} hint={item.linked ? item.label : "Не подключено"}
               action={item.linked
                 ? item.editable && count > 1 ? <Btn className="is-small" disabled={busy} onClick={() => void unlink(item)}>Отвязать</Btn> : null
                 : <Btn tone="accent" className="is-small" disabled={busy || Boolean(mail || bot)} aria-label={`Привязать ${names[item.kind]}`}

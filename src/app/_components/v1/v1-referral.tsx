@@ -142,7 +142,7 @@ export function V1Referral({ inviteBase }: { inviteBase: string }) {
   }
   return (
     <div className="cab-stack">
-      <Card title="Приглашайте друзей">
+      <Card title="Приглашайте друзей" icon="gift">
         {terms ? <p>Получайте {terms}</p> : null}
         <CopyField label="Ссылка для браузера" value={link} hint="Для браузера" />
         {bot ? <CopyField label="Ссылка для Telegram" value={bot} hint="Для Telegram" /> : null}

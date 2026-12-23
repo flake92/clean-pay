@@ -161,10 +161,15 @@ html:has(.cab) .clean-pay-chatwoot-launcher { display: none; }
 .cab form.cab-stack, .cab-dialog .cab-stack { gap: 0.85rem; }
 .cab-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; padding: 1.15rem; border-radius: 1.75rem; background: var(--cab-glass); box-shadow: var(--cab-glass-shadow); }
 .cab-card__head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 2rem; }
+.cab-card__head > .cab-dot + h2 { margin-right: auto; }
 .cab-card h2 { font-size: 1.05rem; font-weight: 700; }
 .cab-list .cab-card__head h2, .cab-choice legend { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; }
 .cab-list ul { display: grid; }
 .cab-list { gap: 0.4rem; }
+/* A row brings its own room above and below, so the panel around the rows needs less. */
+.cab-card.cab-list { padding-bottom: 0.5rem; }
+.cab-card.cab-list:not(:has(> .cab-card__head)) { padding-top: 0.5rem; }
+.cab-card.cab-list > :is(.cab-note, .cab-btn, p):last-child { margin-bottom: 0.65rem; }
 .cab-row { display: flex; align-items: center; gap: 0.75rem; }
 .cab-row + .cab-row { border-top: 1px solid var(--cab-line); }
 .cab-row__main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.85rem; padding: 0.75rem 0; }
@@ -184,6 +189,9 @@ button.cab-row__main:hover .cab-row__text > :first-child { color: var(--cab-acce
 .cab-dot.is-accent { background: var(--cab-tint); color: var(--cab-accent); }
 .cab-dot.is-solid { width: 1.9rem; height: 1.9rem; background: var(--cab-accent); color: var(--cab-on-accent); }
 .cab-dot.is-big { width: 4rem; height: 4rem; font-size: 1.6rem; }
+.cab-dot > [data-brand="TELEGRAM"] { background: #229ed9; color: #fff; }
+.cab-dot > [data-brand="GOOGLE"] { background: #fff; color: #4285f4; }
+.cab-dot > [data-brand="YANDEX"] { background: #fc3f1d; color: #fff; }
 .cab-dot > span { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; }
 .cab-dot .pi { font-size: 1em; }
 .cab-btn, .cab .p-button {
@@ -201,6 +209,7 @@ button.cab-row__main:hover .cab-row__text > :first-child { color: var(--cab-acce
 .cab .cab-btn.is-small { min-height: 2.25rem; padding: 0.3rem 0.95rem; font-size: 0.85rem; white-space: nowrap; }
 .cab-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
 .cab-actions.is-wide > * { flex: 1 1 12rem; }
+@media (max-width: 30rem) { .cab-actions.is-stacked > * { flex: 1 1 100%; } }
 .cab-field { display: grid; gap: 0.4rem; color: var(--cab-muted); font-size: 0.85rem; }
 .cab input:not([type="radio"]), .cab select {
   width: 100%; min-height: 2.9rem; padding: 0.55rem 1.1rem; border: 0; border-radius: 99px; background: var(--cab-well); box-shadow: inset 0 0 0 1px var(--cab-line); color: var(--cab-text); font-size: 1rem;
@@ -228,11 +237,12 @@ button.cab-row__main:hover .cab-row__text > :first-child { color: var(--cab-acce
 .cab-qr { display: block; width: min(15rem, 100%); margin: 0 auto; border-radius: 1.2rem; }
 .cab-empty { justify-items: center; text-align: center; display: grid; gap: 0.9rem; padding: 2rem 1.15rem; }
 .cab-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.2rem, 1fr)); gap: 0.8rem; }
-.cab-tile { display: grid; justify-items: center; align-content: center; gap: 0.55rem; min-height: 6.2rem; padding: 0.9rem 0.5rem; border-radius: 1.75rem; background: var(--cab-glass); box-shadow: var(--cab-glass-shadow); text-align: center; text-decoration: none; font-size: 0.9rem; line-height: 1.25; }
+.cab-tile { display: grid; justify-items: center; align-content: start; gap: 0.55rem; min-height: 6.2rem; padding: 1.05rem 0.5rem 0.9rem; border-radius: 1.75rem; background: var(--cab-glass); box-shadow: var(--cab-glass-shadow); text-align: center; text-decoration: none; font-size: 0.9rem; line-height: 1.25; }
 .cab .cab-tile { text-align: center; }
-.cab-tile > strong { color: var(--cab-accent); font-size: 1.45rem; }
+/* As tall as a round icon: labels of neighbouring tiles stay on one line. */
+.cab-tile > strong { color: var(--cab-accent); font-size: 1.45rem; line-height: 2.25rem; }
 button.cab-tile:hover, a.cab-tile:hover { filter: brightness(1.15); }
-.cab-tile.is-main { grid-column: 1 / -1; grid-auto-flow: column; justify-content: center; align-items: center; min-height: 4rem; background: var(--cab-accent); color: var(--cab-on-accent); font-size: 1.05rem; font-weight: 700; animation: cab-glow 2.6s ease-in-out infinite; }
+.cab-tile.is-main { grid-column: 1 / -1; grid-auto-flow: column; place-content: center; align-items: center; min-height: 4rem; padding-block: 0.9rem; background: var(--cab-accent); color: var(--cab-on-accent); font-size: 1.05rem; font-weight: 700; animation: cab-glow 2.6s ease-in-out infinite; }
 .cab-tile.is-main .cab-dot { background: none; width: auto; }
 @keyframes cab-glow { 50% { box-shadow: 0 0 26px 2px color-mix(in srgb, var(--cab-accent) 50%, transparent); } }
 
@@ -256,7 +266,7 @@ button.cab-tile:hover, a.cab-tile:hover { filter: brightness(1.15); }
 .cab-meter[data-tone="warning"] > span { background: var(--cab-warning); }
 .cab-meter[data-tone="bad"] > span { background: var(--cab-bad); }
 .cab-sub__facts { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
-.cab-sub__facts > span { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 0.5rem; padding: 0.4rem 0.8rem; border-radius: 1rem; background: var(--cab-well); font-size: 0.85rem; }
+.cab-sub__facts > span { display: flex; align-items: center; justify-content: space-between; gap: 0 0.5rem; padding: 0.4rem 0.8rem; border-radius: 1rem; white-space: nowrap; background: var(--cab-well); font-size: 0.85rem; }
 .cab-notice { --tone: var(--cab-warning); display: flex; align-items: center; gap: 0.9rem; padding: 0.8rem 1.2rem; border-radius: 1.75rem; background: color-mix(in srgb, var(--tone) 9%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 45%, transparent); text-decoration: none; }
 .cab-notice[data-tone="error"] { --tone: var(--cab-bad); }
 .cab-notice > span { flex: 1; display: grid; }
@@ -377,8 +387,9 @@ ol.cab-how li::before { content: counter(how); grid-row: span 2; display: grid; 
 }
 @media (min-width: 64rem) {
   .cab-rail { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); margin: 0; padding: 0; overflow: visible; }
+  .cab-sub__facts > span { flex-direction: column; align-items: start; }
   .cab-tiles { grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
-  .cab-tile.is-main { grid-column: auto; grid-auto-flow: row; min-height: 6.2rem; background: var(--cab-tint); box-shadow: inset 0 0 0 1px var(--cab-tint-line); color: var(--cab-text); font-size: 0.9rem; font-weight: 600; animation: none; }
+  .cab-tile.is-main { grid-column: auto; grid-auto-flow: row; align-content: start; min-height: 6.2rem; padding-block: 1.05rem 0.9rem; background: var(--cab-tint); box-shadow: inset 0 0 0 1px var(--cab-tint-line); color: var(--cab-text); font-size: 0.9rem; font-weight: 600; animation: none; }
   .cab-tile.is-main .cab-dot { width: 2.25rem; background: var(--cab-accent); color: var(--cab-on-accent); }
   .cab .cab-pay { position: static; justify-self: start; min-width: 18rem; }
 }

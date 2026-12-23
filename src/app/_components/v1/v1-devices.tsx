@@ -83,7 +83,7 @@ export function V1Devices({ subscriptionId, limit, canRemove, canClear, onCount 
   }
   const free = limit ? limit - (devices?.length ?? 0) : null;
   return (
-    <Card title={`Мои устройства${devices ? ` · ${devices.length} из ${limit || "∞"}` : ""}`} className="cab-list"
+    <Card title={`Устройства${devices ? ` · ${devices.length} из ${limit || "∞"}` : ""}`} className="cab-list"
       action={canClear && devices && devices.length > 1 ? <Btn className="is-small" busy={busy} onClick={clear}>Отключить все</Btn> : null}>
       <FormMessage text={error} />
       {error && !devices ? <Btn icon="refresh" onClick={() => void load()}>Повторить</Btn> : null}

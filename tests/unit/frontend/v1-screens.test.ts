@@ -10,6 +10,7 @@ import { V1Payments } from "@/app/_components/v1/v1-payments";
 import { V1Referral } from "@/app/_components/v1/v1-referral";
 import { forgetOverview, type Subscription } from "@/app/_components/v1/v1-store";
 import { rewardTerms, subscriptionNotice, traffic } from "@/app/_components/v1/v1-subscription";
+import { V1Support } from "@/app/_components/v1/v1-support";
 import { V1Tariffs } from "@/app/_components/v1/v1-tariffs";
 
 const push = vi.fn();
@@ -155,4 +156,23 @@ it("loads payments page by page", async () => {
 it("turns the shop's own addresses into ours and drops foreign ones", () => {
   expect(["/?sub=7&renew=1", "/?sub=7", "/purchase?x=1", "/invite/friends", "/profile/payments?id=2", "/unknown", "https://evil.test/", "javascript:alert(1)"].map(feedTarget))
     .toEqual(["/tariffs?renew=7", "/cabinet", "/tariffs", "/referral", "/profile/payments", "/cabinet", null, null]);
+});
+
+it("shows only the contacts the shop has published", () => {
+  const none = { enabled: true, email: null, telegramUsername: null, faqUrl: null, liveChatEnabled: false };
+  const { rerender } = render(createElement(V1Support, { support: none }));
+  expect(screen.getByText("Контакты поддержки пока не опубликованы.")).toBeTruthy();
+  rerender(createElement(V1Support, { support: { ...none, email: "help@example.test", telegramUsername: "@shop_help" } }));
+  expect(screen.getByRole("link", { name: "Написать: Почта" }).getAttribute("href")).toBe("mailto:help@example.test");
+  expect(screen.getByRole("link", { name: "Открыть: Telegram" }).getAttribute("href")).toBe("https://t.me/shop_help");
+  expect(screen.queryByText("Контакты поддержки пока не опубликованы.")).toBeNull();
+});
+
+it("switches automatic renewal off from its line", async () => {
+  const path = `${root}/subscriptions/auto-renew`;
+  answers[path] = () => Response.json({ enabled: true, available: true, can_disable: true, paused: false, retrying: false, payment_pending: false });
+  answers[path + "/set"] = () => new Response(null, { status: 204 });
+  render(createElement(V1Cabinet));
+  fireEvent.click(await screen.findByRole("button", { name: "Выключить автопродление" }));
+  await waitFor(() => expect(calls(path + "/set")).toEqual([{ subscription_id: 7, enabled: false }]));
 });

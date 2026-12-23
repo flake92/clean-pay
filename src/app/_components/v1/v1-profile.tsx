@@ -83,7 +83,7 @@ export function V1Profile({ light, version }: { light: boolean; version: string 
         <Tile value={`${discount}%`} label="Ваша скидка" />
         <Tile icon="receipt" label="Платежи" onClick={() => router.push("/profile/payments")} />
         {documents.length ? <Tile icon="file" label="Документы" onClick={() => setReading(documents.length === 1 ? documents[0] : "list")} /> : null}
-        <Tile icon={light ? "moon" : "sun"} label={light ? "Тёмное оформление" : "Светлое оформление"} onClick={changeTheme} />
+        <Tile icon={light ? "moon" : "sun"} label={light ? "Тёмная тема" : "Светлая тема"} onClick={changeTheme} />
       </div>
       <PushRow />
       <V1Account key={profile.name ?? ""} name={profile.name ?? ""} onChanged={() => void refreshOverview(true)} />

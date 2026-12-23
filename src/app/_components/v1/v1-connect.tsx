@@ -60,7 +60,7 @@ function LinkCard({ url, subscriptionId, canReissue, onReissued }: { url: string
     <Card title="Ваша ссылка на подписку">
       <CopyField label="Ссылка подписки" value={url} hint="Не передавайте её другим" />
       {qr ? <Qr text={url} label="QR-код вашей подписки" /> : null}
-      <div className="cab-actions">
+      <div className="cab-actions is-stacked">
         <Btn icon="qrcode" aria-expanded={qr} onClick={() => setQr(value => !value)}>{qr ? "Скрыть QR-код" : "Показать QR-код"}</Btn>
         <a className={buttonClass()} href={url} target="_blank" rel="noreferrer"><Icon name="external-link" />Открыть страницу подписки</a>
         {canReissue ? <Btn icon="refresh" busy={busy} onClick={reissue}>Перевыпустить ссылку</Btn> : null}
@@ -150,7 +150,7 @@ export function V1Connect({ subscriptionId }: { subscriptionId: number | null })
           <span className="cab-rings is-big"><Icon name="link" /></span>
           <div className="cab-hero__buttons">
             <Btn tone="primary" icon={platforms[here.id]?.icon} onClick={() => begin(here.id, false)}>Настроить на этом устройстве</Btn>
-            <Btn icon="desktop" onClick={() => setStage("pick")}>Настроить на другом устройстве</Btn>
+            <Btn icon="tablet" onClick={() => setStage("pick")}>Настроить на другом устройстве</Btn>
           </div>
         </section>
       ) : (

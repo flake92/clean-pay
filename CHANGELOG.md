@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+## [0.7.7] - 2026-12-23
+
+### Изменено
+
+- Страница поддержки кабинета RemnaShop 1.2 оформлена как остальные: контакты
+  отдельными строками и советы, что проверить, если VPN не работает.
+- Автопродление на главной занимает одну строку с кнопкой, а не целый блок.
+- Карточки подписок, плитки и списки кабинета выровнены, на телефоне меньше
+  переносов.
+
 ## [0.7.6] - 2026-12-23
 
 ### Добавлено
@@ -1031,7 +1041,8 @@ Enter (`main`).
 - Если внешняя интеграция неофициально вызывала `/api/bff/*`, её нужно перевести на
   поддерживаемые внешние controllers; браузерные BFF-контракты больше не существуют.
 
-[Unreleased]: https://github.com/flake92/clean-pay/compare/v0.7.6...HEAD
+[Unreleased]: https://github.com/flake92/clean-pay/compare/v0.7.7...HEAD
+[0.7.7]: https://github.com/flake92/clean-pay/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/flake92/clean-pay/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/flake92/clean-pay/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/flake92/clean-pay/compare/v0.7.3...v0.7.4

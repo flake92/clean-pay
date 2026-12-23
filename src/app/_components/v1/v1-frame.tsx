@@ -65,13 +65,13 @@ function CustomerFrame({ brand, title, icon, back, children }: {
         ) : null}
         <div className="cab-side__foot">
           <Link href="/support" prefetch={false} className="cab-side__link" aria-current={here("/support") ? "page" : undefined}><Icon name="headphones" />Поддержка</Link>
-          <Link href="/install" prefetch={false} className="cab-side__link" aria-current={here("/install") ? "page" : undefined}><Icon name="mobile" />Установить приложение</Link>
+          <Link href="/install" prefetch={false} className="cab-side__link" aria-current={here("/install") ? "page" : undefined}><Icon name="mobile" />Приложение</Link>
         </div>
       </aside>
       <div className="cab-panel">
         <header className="cab-bar">
           {back ? <Link className="cab-round" href={back} prefetch={false} aria-label="Назад"><Icon name="chevron-left" /></Link>
-            : home ? <Link className="cab-bar__logo" href="/cabinet" aria-label={brand.name}><Logo brand={brand} /></Link>
+            : home ? <><Link className="cab-bar__logo" href="/cabinet" aria-label={brand.name}><Logo brand={brand} /></Link><span className="cab-round is-mark"><Icon name="home" /></span></>
               : <span className="cab-round is-mark"><Icon name={icon} /></span>}
           <div className="cab-bar__title">{home ? <small className="cab-bar__brand">{brand.name}</small> : null}<h1>{home ? greeting : title}</h1></div>
           <Link className="cab-round cab-bell" href="/notifications" prefetch={false} aria-label={unread ? `Уведомления: новых ${unread}` : "Уведомления"}>
