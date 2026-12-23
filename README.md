@@ -216,9 +216,9 @@ Remnashop и Remnawave 2.8.1 → RemnaShop 1.2.1 и Remnawave 3.4.11, затем
    ./menu.sh remnashop-update
    ```
 
-5. **Обновите Clean Pay до 0.7.4**: она поддерживает RemnaShop 1.2, переносит
+5. **Обновите Clean Pay до 0.7.5**: она поддерживает RemnaShop 1.2, переносит
    push-уведомления и настройки бота.
-   На вопрос о версии ответьте `v0.7.4`. Новых миграций базы нет, магазином
+   На вопрос о версии ответьте `v0.7.5`. Новых миграций базы нет, магазином
    по-прежнему остаётся форк:
 
    ```bash
@@ -290,6 +290,7 @@ Remnashop и Remnawave 2.8.1 → RemnaShop 1.2.1 и Remnawave 3.4.11, затем
    11  Связать с Clean Pay: права .env, общий ключ, проверка
    12  SMTP рассылок: копии уведомлений и новости на e-mail [копия]
    19  Переезд на официальный RemnaShop 1.2 и откат      [копия]
+   20  Кабинет для клиентов: Clean Pay или RemnaShop
 
   REMNAWAVE (панель ≥ 2.8.0, ноды ≥ 2.8.0)
    13  Обновить Remnawave                                [копия]
@@ -320,6 +321,11 @@ Remnashop и Remnawave 2.8.1 → RemnaShop 1.2.1 и Remnawave 3.4.11, затем
 контейнеры и базу, требует панель 3.x и включает его в копию. Пункты 9–12
 относятся к форку и в этом режиме отказываются работать, чтобы не запустить
 старый магазин поверх нового.
+
+Пункт 20 выбирает, какой кабинет видят клиенты по адресу сайта: Clean Pay или
+собственный кабинет RemnaShop 1.2. Оба работают с одним магазином, поэтому
+подписки и оплаты не меняются. Подробнее:
+[`docs/remnashop-cabinet.ru.md`](docs/remnashop-cabinet.ru.md).
 
 ### Что делает каждый пункт
 
@@ -493,7 +499,7 @@ Production запускается из зафиксированного тега
 ветки.
 
 ```bash
-RELEASE_REF='refs/tags/v0.7.4'
+RELEASE_REF='refs/tags/v0.7.5'
 sudo mkdir -p /opt/clean-pay
 sudo chown "$USER":"$USER" /opt/clean-pay
 git clone https://github.com/flake92/clean-pay.git /opt/clean-pay
@@ -773,7 +779,7 @@ workers не редактируйте вручную.
 
 ```bash
 cd /opt/clean-pay
-git fetch -q origin tag v0.7.4 && CLEAN_PAY_MENU_ROOT="$PWD" bash <(git show v0.7.4:menu.sh) update
+git fetch -q origin tag v0.7.5 && CLEAN_PAY_MENU_ROOT="$PWD" bash <(git show v0.7.5:menu.sh) update
 ```
 
 Ручной порядок для тех, кто работает без меню:
@@ -796,7 +802,7 @@ workers. Если миграция завершается ошибкой, runtim
 
 ```bash
 cd /opt/clean-pay
-RELEASE_REF='refs/tags/v0.7.4'
+RELEASE_REF='refs/tags/v0.7.5'
 git fetch --depth=1 origin "$RELEASE_REF"
 RELEASE_SHA=$(git rev-parse FETCH_HEAD)
 git checkout --detach "$RELEASE_SHA"

@@ -387,6 +387,7 @@ print_summary() {
     printf '  %s %sнет ключей Web Push — пункт 11 «Связать с Clean Pay» создаст их%s\n' \
       "$(pad 'Push' 11)" "$C_YELLOW" "$C_RESET"
   fi
+  if docker_ok && rs_v1; then cab_summary; fi
   if [ "$(mv_stage)" -gt 0 ] && [ "$(mv_stage)" -lt "$MV_STEPS" ]; then
     printf '  %s %sне закончен: шаг %s из %s — пункт 19%s\n' "$(pad 'Переезд' 11)" "$C_YELLOW" "$(mv_stage)" "$MV_STEPS" "$C_RESET"
   fi
@@ -438,6 +439,7 @@ show_status() {
   if rs_v1; then
     kv 'Режим' 'официальный RemnaShop 1.2'
     kv 'Каталог' "$RS_V1_DIR"
+    kv 'Кабинет клиентов' "$(cab_name "$(cab_current)")"
   else
     kv 'Каталог' "$REMNASHOP_DIR"
   fi
@@ -2259,6 +2261,9 @@ edit_settings() {
 # shellcheck source=scripts/remnashop-v1/move/menu-move.sh
 [ ! -f "$ROOT_DIR/scripts/remnashop-v1/move/menu-move.sh" ] || . "$ROOT_DIR/scripts/remnashop-v1/move/menu-move.sh"
 
+# shellcheck source=scripts/remnashop-v1/cabinet/menu-cabinet.sh
+[ ! -f "$ROOT_DIR/scripts/remnashop-v1/cabinet/menu-cabinet.sh" ] || . "$ROOT_DIR/scripts/remnashop-v1/cabinet/menu-cabinet.sh"
+
 # ─── Главное меню ───────────────────────────────────────────────────────────
 
 offer_screen() {
@@ -2316,6 +2321,7 @@ main_menu() {
     menu_item 11 'Связать с Clean Pay: права .env, общий ключ, проверка'
     menu_item 12 'SMTP рассылок: копии уведомлений и новости на e-mail' 'копия'
     menu_item 19 'Переезд на официальный RemnaShop 1.2 и откат' 'копия'
+    menu_item 20 'Кабинет для клиентов: Clean Pay или RemnaShop'
     menu_section "REMNAWAVE (панель ≥ $REMNAWAVE_MIN_VERSION, ноды ≥ $REMNANODE_MIN_VERSION)"
     menu_item 13 'Обновить Remnawave' 'копия'
     menu_section 'РЕЗЕРВНЫЕ КОПИИ'
@@ -2352,6 +2358,7 @@ main_menu() {
       17) run_view show_zdt ;;
       18) edit_settings ;;
       19) mv_menu; continue ;;
+      20) cab_menu; continue ;;
       0|q|й|exit|выход) say ''; exit 0 ;;
       '') continue ;;
       *) warn 'Нет такого пункта.' ;;
@@ -2383,6 +2390,8 @@ Clean Pay — меню установки, обновления и резерв�
   ./menu.sh move-check         проверить базу перед переездом (сайт работает)
   ./menu.sh move               начать или продолжить переезд
   ./menu.sh move-rollback      откатить переезд
+  ./menu.sh cabinet-remnashop  показывать клиентам кабинет RemnaShop (или обновить его)
+  ./menu.sh cabinet-clean-pay  показывать клиентам кабинет Clean Pay
 
   Требования: Remnawave 2.x не ниже 2.8.0 (для RemnaShop 1.2 — 3.x), ноды remnanode ≥ 2.8.0.
 EOF
@@ -2407,6 +2416,8 @@ case "${1:-menu}" in
   move-check) run_action mv_check ;;
   move) run_action mv_run ;;
   move-rollback) run_action mv_rollback ;;
+  cabinet-remnashop) run_action cab_switch remnashop ;;
+  cabinet-clean-pay) run_action cab_switch clean-pay ;;
   help|-h|--help) usage ;;
   *) usage; exit 1 ;;
 esac
