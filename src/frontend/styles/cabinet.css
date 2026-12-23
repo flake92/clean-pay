@@ -143,7 +143,8 @@ html:has(.cab) .clean-pay-chatwoot-launcher { display: none; }
   .cab-bar__title:first-child, .cab-bar__logo + .cab-bar__title { padding-left: 0.9rem; }
   .cab-round.is-mark { display: inline-grid; }
   .cab-bar .cab-bell { background: none; box-shadow: none; }
-  .cab-main { padding: 0; max-width: 72rem; }
+  /* The room below is for the round chat button. */
+  .cab-main { padding: 0 0 4.5rem; max-width: 72rem; }
   .cab-user { display: block; }
   .cab-user > button { display: flex; align-items: center; gap: 0.6rem; padding: 0 0.8rem 0 0; border-radius: 99px; font-weight: 600; font-size: 0.9rem; }
   .cab-user > button > span:nth-child(2) { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -357,7 +358,9 @@ ol.cab-how li::before { content: counter(how); grid-row: span 2; display: grid; 
 /* Shared pieces that keep their own markup: support contacts, the push reminder, the install button */
 .cab .p-card, .cab .push-reminder { border-radius: 1.75rem; background: var(--cab-glass); box-shadow: var(--cab-glass-shadow); border: 0; color: var(--cab-text); }
 .cab .push-reminder { margin-bottom: 1.1rem; }
-.cab .p-card-title { font-size: 1.05rem; }
+html .cab .push-reminder .p-button:not(.p-button-text) { background: var(--cab-accent); color: var(--cab-on-accent); box-shadow: none; }
+.cab .p-card-title { color: var(--cab-text); font-size: 1.05rem; }
+.cab-guest .p-card { text-align: left; }
 .cab .p-button .p-button-label { flex: none; }
 .cab .p-button-text { background: none; box-shadow: none; }
 .cab .text-600, .cab .text-700 { color: var(--cab-muted) !important; }

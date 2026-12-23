@@ -90,7 +90,7 @@ function CustomerFrame({ brand, title, icon, back, children }: {
           </div>
         </header>
         <main id="main-content" className="cab-main" tabIndex={-1}>
-          {pathname === "/profile" ? null : <PushReminder api={v1Push} />}
+          {home ? <PushReminder api={v1Push} /> : null}
           {children}
         </main>
       </div>

@@ -54,12 +54,12 @@ export async function readNative<S extends z.ZodType>(send: NativeSend, path: st
 }
 
 /** Profile and subscriptions are the cabinet; the rest may be missing without hiding them. */
-export async function loadNativeOverview(send: NativeSend) {
+export async function loadNativeOverview(send: NativeSend, withOrders = true) {
   const optional = <T>(value: Promise<T>) => value.catch(() => ({ status: 503, data: null }));
   const [me, owned, history, invite, trialOffer, rules, feed] = await Promise.all([
     readNative(send, "/api/v1/users/me", profile),
     readNative(send, "/api/v1/subscriptions/me", subscriptions),
-    optional(readNative(send, "/api/v1/transactions/me?page=1&page_size=20", orders)),
+    withOrders ? optional(readNative(send, "/api/v1/transactions/me?page=1&page_size=20", orders)) : null,
     optional(readNative(send, "/api/v1/referrals/me", referral)),
     optional(readNative(send, "/api/v1/subscriptions/me/trial", trial)),
     optional(readNative(send, "/api/v1/shop/public-settings", shop)),
@@ -70,7 +70,7 @@ export async function loadNativeOverview(send: NativeSend) {
   return { kind: "ready", overview: {
     profile: me.data,
     subscriptions: owned.data.items.filter(item => item.status !== "DELETED"),
-    orders: history.data?.items ?? null,
+    orders: history?.data?.items ?? null,
     referral: invite.data,
     trial: trialOffer.data?.is_available && trialOffer.data.is_free ? trialOffer.data : null,
     shop: rules.data,

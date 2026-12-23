@@ -31,12 +31,15 @@ type State = { overview: Overview | null; failed: boolean };
 const empty: State = { overview: null, failed: false };
 let state = empty;
 let request: Promise<void> | null = null;
+let loadedAt = 0;
+const freshFor = 15_000;
 const listeners = new Set<() => void>();
 function publish(next: State) { state = next; listeners.forEach(listener => listener()); }
 
 async function load() {
   const result = await callV1<Overview>("/auth/v1/session/overview");
   if (result.status === 401) return;
+  if (result.status === 200 && result.data) loadedAt = Date.now();
   publish(result.status === 200 && result.data ? { overview: result.data, failed: false } : { ...state, failed: true });
 }
 /** After a change pass fresh: an answer already on its way may not know about it. */
@@ -53,6 +56,6 @@ export function markFeedRead() {
 export function useOverview() {
   const current = useSyncExternalStore(
     listener => { listeners.add(listener); return () => { listeners.delete(listener); }; }, () => state, () => empty);
-  useEffect(() => { void refreshOverview(); }, []);
+  useEffect(() => { if (!state.overview || state.failed || Date.now() - loadedAt > freshFor) void refreshOverview(); }, []);
   return current;
 }
