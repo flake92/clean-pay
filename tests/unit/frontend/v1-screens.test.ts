@@ -193,6 +193,7 @@ it("explains a pause, still offers a renewal and hides what cannot work", async 
 it("makes a separate link for every friend when the shop asks for it", async () => {
   answers[root + "/overview"] = async () => {
     const body = await overview([subscription()])().json();
+    body.referral.referral_code = null;
     Object.assign(body.referral.program, { link_mode: "ONE_TIME", invite_max_active: 1, invitee_reward_trigger: "FIRST_PURCHASE" });
     return Response.json(body);
   };

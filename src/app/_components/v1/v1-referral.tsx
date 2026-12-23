@@ -159,7 +159,9 @@ export function V1Referral({ inviteBase }: { inviteBase: string }) {
   const [ask, question] = useConfirm();
   if (!overview && !failed) return <Loading label="Загружаем приглашения…" blocks={3} />;
   const referral = overview?.referral;
-  if (!overview || !referral?.referral_code) {
+  // With one-time links, or with the program off, RemnaShop 1.3 sends no permanent code.
+  const oneTime = referral?.program?.link_mode === "ONE_TIME";
+  if (!overview || !referral || (!referral.referral_code && !oneTime && referral.program?.enabled !== false)) {
     return <Card title="Приглашения временно недоступны"><p>Попробуйте открыть страницу чуть позже.</p><Btn icon="refresh" onClick={() => refreshOverview(true)}>Повторить</Btn></Card>;
   }
   const { program, counts_by_level: levels = {} } = referral;
@@ -168,11 +170,10 @@ export function V1Referral({ inviteBase }: { inviteBase: string }) {
       {referral.bonus_days > 0 ? <Btn tone="accent" onClick={() => setOpen("days")}>Применить дни</Btn> : null}
       {open === "days" ? <RedeemDays overview={overview} onClose={() => setOpen(null)} /> : null}</Card>;
   }
-  const code = encodeURIComponent(referral.referral_code);
+  const code = encodeURIComponent(referral.referral_code ?? "");
   const link = `${inviteBase}/invite/${code}`;
   const bot = overview.shop?.bot_username ? `https://t.me/${overview.shop.bot_username}?start=ref_${code}` : null;
   const terms = program ? rewardTerms(program) : null;
-  const oneTime = program?.link_mode === "ONE_TIME";
   const counts = Object.entries(levels).map(([level, count]) => ({ level: Number(level), count })).sort((a, b) => a.level - b.level)
     .filter(row => row.level === 1 || row.count > 0 || row.level <= (program?.max_level ?? 1));
   const share = async () => {
