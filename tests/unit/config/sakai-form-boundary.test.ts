@@ -6,9 +6,6 @@ import { expect, test } from "vitest";
 const sourceRoot = path.join(process.cwd(), "src");
 const foundationPath = "frontend/components/sakai/form-foundation.tsx";
 const expectedFormOwners = [
-  "app/_components/v1/v1-account.tsx",
-  "app/_components/v1/v1-cabinet.tsx",
-  "app/_components/v1/v1-login.tsx",
   "app/auth/v1/email/native-email-preview.tsx",
   "app/cabinet/native-name-preview.tsx",
   "frontend/components/auth-forms.tsx",
@@ -19,6 +16,8 @@ const expectedFormOwners = [
   "frontend/components/staging-gift-panel.tsx",
   "frontend/components/verify-email-panel.tsx",
 ];
+// The cabinet over RemnaShop 1.2 has its own look, so its forms go through its own foundation.
+const cabinetDirectory = "app/_components/v1/";
 const directPrimeFormControl = /from\s+["']primereact\/(?:button|calendar|checkbox|dropdown|inputmask|inputnumber|inputswitch|inputtext|message|multiselect|password|radiobutton|selectbutton|textarea)["']/;
 
 async function sourceFiles(directory = sourceRoot): Promise<string[]> {
@@ -39,7 +38,10 @@ test("routes every form and PrimeReact form control through the Sakai foundation
     const relative = path.relative(sourceRoot, file).replaceAll(path.sep, "/");
     const source = await readFile(file, "utf8");
     if (relative === foundationPath) continue;
-    if (/<\/?form\b/.test(source)) {
+    if (/<\/?form\b/.test(source) && relative.startsWith(cabinetDirectory)) {
+      expect(source).toContain('from "./v1-ui"');
+      expect(source).not.toContain("sakai/form-foundation");
+    } else if (/<\/?form\b/.test(source)) {
       nativeFormOwners.push(relative);
       expect(source).toContain(
         'from "@/frontend/components/sakai/form-foundation"',

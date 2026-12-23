@@ -13,6 +13,13 @@ const plan = z.object({
   name: z.string().min(1).max(256),
   type: z.enum(["TRAFFIC", "DEVICES", "BOTH", "UNLIMITED"]),
   is_trial: z.literal(false),
+  description: z.string().max(4000).nullish(),
+  badge: z.string().max(40).nullish(),
+  traffic_limit: safeInt.nonnegative().optional(),
+  device_limit: safeInt.nonnegative().optional(),
+  traffic_limit_strategy: z.string().max(40).optional(),
+  discount_percent: z.number().int().min(0).max(100).optional(),
+  discount_ends_at: z.string().max(40).nullish(),
   durations: z.array(duration).min(1).max(50),
 });
 export const baseCatalog = z.object({

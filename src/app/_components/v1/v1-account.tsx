@@ -2,10 +2,8 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
-import { Button, InputText } from "@/frontend/components/sakai/form-foundation";
 import { callV1, reason } from "./v1-api";
-import { Card } from "./v1-card";
-import { FormMessage } from "./v1-message";
+import { Btn, buttonClass, Card, Dialog, FormMessage, Icon, Row, useConfirm } from "./v1-ui";
 
 type Kind = "TELEGRAM" | "EMAIL" | "GOOGLE" | "YANDEX";
 type Identity = { kind: Kind; linked: boolean; label: string | null; editable: boolean };
@@ -14,6 +12,7 @@ type LinkResult = { status: "linked" | "already_linked" | "merge_required"; merg
 type Merge = { token: string; subscriptions: number; transactions: number };
 const root = "/auth/v1/session/account";
 const names: Record<Kind, string> = { TELEGRAM: "Telegram", EMAIL: "E-mail", GOOGLE: "Google", YANDEX: "Яндекс" };
+const icons: Record<Kind, string> = { TELEGRAM: "telegram", EMAIL: "envelope", GOOGLE: "google", YANDEX: "id-card" };
 
 /** Name and sign-in methods. onChanged: the account itself may now hold more subscriptions. */
 export function V1Account({ name, onChanged }: { name: string; onChanged(): void }) {
@@ -24,6 +23,7 @@ export function V1Account({ name, onChanged }: { name: string; onChanged(): void
   const [mail, setMail] = useState<{ email: string; code: string; sent: boolean } | null>(null);
   const [bot, setBot] = useState<{ url: string; token: string; until: number } | null>(null);
   const [merge, setMerge] = useState<Merge | null>(null);
+  const [ask, question] = useConfirm();
   const fail = (text: string) => setMessage({ text, tone: "error" });
   const succeed = (text: string) => setMessage({ text, tone: "success" });
 
@@ -96,8 +96,8 @@ export function V1Account({ name, onChanged }: { name: string; onChanged(): void
     if (result.status !== 200 || !result.data) return fail(reason(result.data?.code));
     setBot({ url: result.data.bot_url, token: result.data.token, until: Date.now() + result.data.expires_in * 1000 });
   });
-  const unlink = (item: Identity) => {
-    if (!window.confirm(`Отвязать ${names[item.kind]}? Войти этим способом больше не получится.`)) return;
+  const unlink = async (item: Identity) => {
+    if (!await ask({ title: `Отвязать ${names[item.kind]}?`, text: "Войти этим способом больше не получится.", action: "Да, отвязать", danger: true })) return;
     void run(async () => {
       const result = await callV1<{ code?: string }>(root + "/unlink", { kind: item.kind });
       if (result.status !== 204) return fail(reason(result.data?.code));
@@ -114,58 +114,60 @@ export function V1Account({ name, onChanged }: { name: string; onChanged(): void
     else fail(result.status === 409 ? reason(result.data?.code) : "Не удалось узнать результат. Проверьте способы входа и подписки.");
   });
 
-  if (merge) {
-    return (
-      <Card title="Объединить аккаунты?">
-        <p className="m-0 line-height-3">Этот способ входа уже принадлежит другому вашему аккаунту. В нём подписок: {merge.subscriptions}, платежей: {merge.transactions}.
-          {" "}Всё это перейдёт в текущий аккаунт, а другой закроется. Отменить объединение нельзя.</p>
-        <Button type="button" disabled={busy} onClick={confirmMerge}>Объединить</Button>
-        <Button type="button" text disabled={busy} onClick={() => setMerge(null)}>Не объединять</Button>
-      </Card>
-    );
-  }
   const count = items?.filter(item => item.linked).length ?? 0;
+  const closeMail = () => { setMail(null); setMessage(null); };
   return (
-    <Card title="Профиль и вход">
-      <form className="flex flex-column gap-2" onSubmit={rename}>
-        <label className="flex flex-column gap-2">Имя
-          <InputText value={draft} required maxLength={64} autoComplete="name" onChange={event => setDraft(event.currentTarget.value)} /></label>
-        {draft.trim() && draft.trim() !== name ? <Button type="submit" outlined disabled={busy}>Сохранить имя</Button> : null}
-      </form>
-      <FormMessage text={message?.text ?? ""} tone={message?.tone} />
-      {!items ? <p className="m-0 text-600" role="status">Загружаем способы входа…</p> : null}
-      <ul className="list-none p-0 m-0 flex flex-column gap-2">
-        {items?.filter(item => item.linked || (item.editable && (item.kind === "EMAIL" || item.kind === "TELEGRAM"))).map(item => (
-          <li key={item.kind} className="flex justify-content-between align-items-center gap-3">
-            <span>{names[item.kind]}<small className="block text-600">{item.linked ? item.label : "Не привязан"}</small></span>
-            {item.linked
-              ? item.editable && count > 1 ? <Button type="button" text severity="danger" disabled={busy} onClick={() => unlink(item)}>Отвязать</Button> : null
-              : <Button type="button" outlined disabled={busy || Boolean(mail || bot)} aria-label={`Привязать ${names[item.kind]}`}
-                onClick={() => item.kind === "EMAIL" ? setMail({ email: "", code: "", sent: false }) : void openBot()}>Привязать</Button>}
-          </li>
-        ))}
-      </ul>
+    <>
+      <Card title="Имя">
+        <form className="cab-inline" onSubmit={rename}>
+          <label className="cab-field"><span className="cab-hidden">Имя</span>
+            <input value={draft} required maxLength={64} autoComplete="name" placeholder="Как к вам обращаться" onChange={event => setDraft(event.currentTarget.value)} /></label>
+          {draft.trim() && draft.trim() !== name ? <Btn type="submit" tone="accent" disabled={busy}>Сохранить имя</Btn> : null}
+        </form>
+      </Card>
+      <Card title="Способы входа" className="cab-list">
+        {mail || merge ? null : <FormMessage text={message?.text ?? ""} tone={message?.tone} />}
+        {!items ? <p role="status">Загружаем способы входа…</p> : null}
+        <ul>
+          {items?.filter(item => item.linked || (item.editable && (item.kind === "EMAIL" || item.kind === "TELEGRAM"))).map(item => (
+            <Row key={item.kind} icon={<Icon name={icons[item.kind]} />} title={names[item.kind]} hint={item.linked ? item.label : "Не подключено"}
+              action={item.linked
+                ? item.editable && count > 1 ? <Btn className="is-small" disabled={busy} onClick={() => void unlink(item)}>Отвязать</Btn> : null
+                : <Btn tone="accent" className="is-small" disabled={busy || Boolean(mail || bot)} aria-label={`Привязать ${names[item.kind]}`}
+                  onClick={() => item.kind === "EMAIL" ? setMail({ email: "", code: "", sent: false }) : void openBot()}>Подключить</Btn>} />
+          ))}
+        </ul>
+      </Card>
       {bot ? (
-        <div className="flex flex-column gap-2">
-          <p className="m-0 line-height-3">Откройте бота и подтвердите привязку. Эта страница продолжит сама.</p>
-          <a className="p-button justify-content-center no-underline" href={bot.url} target="_blank" rel="noreferrer">Открыть Telegram</a>
-          <Button type="button" text onClick={() => setBot(null)}>Отменить</Button>
-        </div>
+        <Dialog title="Подключить Telegram" icon="telegram" onClose={() => setBot(null)} actions={<Btn onClick={() => setBot(null)}>Отменить</Btn>}>
+          <p>Откройте бота и подтвердите привязку. Эта страница продолжит сама.</p>
+          <a className={buttonClass("primary")} href={bot.url} target="_blank" rel="noreferrer"><Icon name="telegram" />Открыть Telegram</a>
+        </Dialog>
       ) : null}
       {mail ? (
-        <form className="flex flex-column gap-2" onSubmit={sendMail}>
-          <label className="flex flex-column gap-2">Новый e-mail
-            <InputText type="email" required maxLength={255} autoComplete="email" value={mail.email} disabled={mail.sent || busy}
-              onChange={event => setMail({ ...mail, email: event.currentTarget.value })} /></label>
-          {mail.sent ? (
-            <label className="flex flex-column gap-2">Код из письма
-              <InputText required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" value={mail.code} disabled={busy}
-                onChange={event => setMail({ ...mail, code: event.currentTarget.value })} /></label>
-          ) : null}
-          <Button type="submit" disabled={busy}>{mail.sent ? "Подтвердить" : "Получить код"}</Button>
-          <Button type="button" text disabled={busy} onClick={() => { setMail(null); setMessage(null); }}>Отменить</Button>
-        </form>
+        <Dialog title="Подключить e-mail" icon="envelope" onClose={closeMail}>
+          <form className="cab-stack" onSubmit={sendMail}>
+            <label className="cab-field">Новый e-mail
+              <input type="email" required maxLength={255} autoComplete="email" value={mail.email} disabled={mail.sent || busy}
+                onChange={event => setMail({ ...mail, email: event.currentTarget.value })} /></label>
+            {mail.sent ? (
+              <label className="cab-field">Код из письма
+                <input className="cab-code" required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" value={mail.code} disabled={busy}
+                  onChange={event => setMail({ ...mail, code: event.currentTarget.value })} /></label>
+            ) : null}
+            <FormMessage text={message?.text ?? ""} tone={message?.tone} />
+            <Btn type="submit" tone="accent" busy={busy}>{mail.sent ? "Подтвердить" : "Получить код"}</Btn>
+          </form>
+        </Dialog>
       ) : null}
-    </Card>
+      {merge ? (
+        <Dialog title="Объединить аккаунты?" icon="users" onClose={() => { if (!busy) setMerge(null); }} actions={<>
+          <Btn disabled={busy} onClick={() => setMerge(null)}>Не объединять</Btn><Btn tone="accent" busy={busy} onClick={confirmMerge}>Объединить</Btn></>}>
+          <p>Этот способ входа уже принадлежит другому вашему аккаунту. В нём подписок: {merge.subscriptions}, платежей: {merge.transactions}.
+            {" "}Всё это перейдёт в текущий аккаунт, а другой закроется. Отменить объединение нельзя.</p>
+        </Dialog>
+      ) : null}
+      {question}
+    </>
   );
 }

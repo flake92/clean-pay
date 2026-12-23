@@ -1,6 +1,6 @@
 {
   "name": "clean-pay",
-  "version": "0.7.5",
+  "version": "0.7.6",
   "license": "AGPL-3.0-only",
   "private": true,
   "engines": {
@@ -57,6 +57,7 @@
     "primeflex": "^4.0.0",
     "primeicons": "^7.0.0",
     "primereact": "^10.9.8",
+    "qrcode-generator": "2.0.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-transition-group": "^4.4.5"

@@ -1,3 +1,5 @@
+import { V1TariffsPage } from "@/app/_components/v1-pages";
+import { remnashopV1Enabled } from "@/shared/edge/remnashop-v1-mode";
 import { AppShell } from "@/app/_components/app-shell";
 import { PageHeader } from "@/frontend/components/page-header";
 import { TariffsPanel } from "@/frontend/components/tariffs-panel";
@@ -7,7 +9,10 @@ import { requestSubscriptionCatalog } from "@/app/_composition/request-scoped-re
 import { providerSessionRecoveryPath } from "@/shared/auth/session-navigation";
 import { redirect } from "next/navigation";
 
-export default async function TariffsPage() {
+export default async function TariffsPage({ searchParams }: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  if (remnashopV1Enabled(process.env)) return <V1TariffsPage searchParams={searchParams} />;
   const branding = getBranding();
   const model = await loadTariffsViewModel(requestSubscriptionCatalog);
   if (model.status === "error" && model.action === "recover-session") {

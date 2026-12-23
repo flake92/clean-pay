@@ -43,7 +43,6 @@ function subscriptionId(request: Request) {
 }
 
 // Upholds the upstream /me ownership check, using only the stored user bearer.
-// Prototype, not a legacy ID mapping, raw device identifier or mutation API.
 export async function POST(request: Request) {
   if (!nativeCabinetReadSessionEnabled() || !nativeFeatureEnabled(process.env, "SUBSCRIPTION_DEVICES")) return reply(404);
   if (!validateRequestSource({ headers: request.headers, trustedAppUrl: getEnv().publicAppUrl }).ok) return reply(403);
@@ -81,7 +80,8 @@ export async function POST(request: Request) {
     if (!after || after.userId !== session.userId
       || after.canonicalEmail !== session.canonicalEmail) return reply(401);
     const items = decoded.data.items.map(item => ({
-      name: item.name, platform: item.platform, os_version: item.os_version,
+      // Names the device to disconnect or rename; the shop checks that it belongs to this customer.
+      hwid: item.hwid, name: item.name, platform: item.platform, os_version: item.os_version,
       device_model: item.device_model, app: item.app,
       created_at: item.created_at, last_fetched_at: item.last_fetched_at,
     }));

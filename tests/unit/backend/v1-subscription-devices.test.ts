@@ -16,7 +16,7 @@ const fixture = { accessToken: "fixture.access.jwt", refresh: "fixture-refresh",
   userId: 17, canonicalEmail: "fixture@example.test" };
 const path = "/auth/v1/session/subscriptions/devices";
 const dates = { created_at: "2026-02-01T10:20:30.000001Z", last_fetched_at: "2026-02-01T10:20:31.123456Z" };
-const row = { ...dates, hwid: "never-expose-me", name: "One", platform: "Windows", user_agent: "private-fixture" };
+const row = { ...dates, hwid: "device-1", name: "One", platform: "Windows", user_agent: "private-fixture" };
 
 function invoke(handle?: string, query = "subscription_id=81", origin = "https://app.test", body?: string) {
   return list(new Request("https://app.test" + path + "?" + query, {
@@ -80,7 +80,7 @@ it("accepts the empty stream used by browser POST but rejects any payload bytes"
   expect(transport).toHaveBeenCalledTimes(1);
 });
 
-it("reads only /me with the stored bearer and never forwards the HWID, user agent, account data or cookies", async () => {
+it("reads only /me with the stored bearer and returns the device id its buttons need, but no user agent, account data or cookies", async () => {
   const session = (await createNativeSession(upstreamOrigin, fixture, 30))!;
   transport.mockResolvedValueOnce(Response.json({items: [{ ...row, account: "private" }], total: 1},
     { headers: { "set-cookie": "upstream=private" } }));
@@ -88,7 +88,7 @@ it("reads only /me with the stored bearer and never forwards the HWID, user agen
   expect(r.status).toBe(200);
   expect(r.headers.get("cache-control")).toBe("no-store");
   expect(r.headers.getSetCookie()).toEqual([]);
-  expect(await r.json()).toEqual({items:[{...dates, name:"One",platform:"Windows",os_version:null,device_model:null,app:null}],total:1});
+  expect(await r.json()).toEqual({items:[{...dates, hwid:"device-1", name:"One",platform:"Windows",os_version:null,device_model:null,app:null}],total:1});
   const [url, init] = transport.mock.calls[0];
   expect(String(url)).toBe("https://upstream.test/api/v1/subscriptions/me/81/devices");
   expect(init).toMatchObject({method:"GET",redirect:"error",headers:{authorization:"Bearer fixture.access.jwt"}});

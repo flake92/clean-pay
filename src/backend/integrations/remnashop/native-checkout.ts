@@ -40,7 +40,7 @@ export const checkoutOrder = z.object({
 }).strict();
 export type CheckoutOrder = z.infer<typeof checkoutOrder>;
 
-export type NativeSend = (path: string, init: { method: "GET" | "POST" | "PATCH" | "DELETE"; body?: object; timeoutMs: number }) => Promise<Response>;
+export type NativeSend = (path: string, init: { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; body?: object; timeoutMs: number }) => Promise<Response>;
 export type CheckoutStore = {
   /** false: the key is already taken. */
   reserve(key: string, value: string, seconds: number): Promise<boolean>;
