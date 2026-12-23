@@ -466,6 +466,40 @@ describe("operator menu", () => {
       }
     }, shellIntegrationTimeout);
 
+    it("frees disk space cheapest first and keeps the rollback images while the cache is enough", () => {
+      const dir = mkdtempSync(join(tmpdir(), "cp-disk-steps-"));
+      try {
+        // Free space after each step: nothing done, day-old cache, all cache, old images.
+        const cleanup = (steps: [number, number, number, number]) => {
+          const result = run(dir, [
+            stubs,
+            shellFunctionFrom(menu, "cp_ensure_disk_space"),
+            "human_mb() { printf '%s MB' \"$1\"; }",
+            'printf 0 > "$DIR/step"; : > "$DIR/calls"',
+            `free_mb() { set -- ${steps.join(" ")}; shift "$(cat "$DIR/step")"; printf '%s' "$1"; }`,
+            "cp_env() { [ \"$1\" = CLEAN_PAY_MIN_FREE_DISK_MB ] && printf 4096 || printf '%s' \"$2\"; }",
+            'docker() { case "$*" in',
+            '  "builder prune -af --filter until=24h") printf 1 > "$DIR/step"; echo old-cache >> "$DIR/calls" ;;',
+            '  "builder prune -af") printf 2 > "$DIR/step"; echo all-cache >> "$DIR/calls" ;;',
+            "esac; }",
+            'cp_prune_release_images() { printf 3 > "$DIR/step"; echo "images keep $1" >> "$DIR/calls"; }',
+            "CP_BUILD_SPACE_MB=1536",
+            "cp_ensure_disk_space app:current",
+          ].join("\n"));
+          return { status: result.status, calls: readFileSync(join(dir, "calls"), "utf8").trim().split("\n").filter(Boolean) };
+        };
+
+        expect(cleanup([6000, 6000, 6000, 6000])).toEqual({ status: 0, calls: [] });
+        expect(cleanup([5000, 6000, 6000, 6000])).toEqual({ status: 0, calls: ["old-cache"] });
+        expect(cleanup([5000, 5000, 6000, 6000])).toEqual({ status: 0, calls: ["old-cache", "all-cache"] });
+        expect(cleanup([5000, 5000, 5000, 6000]))
+          .toEqual({ status: 0, calls: ["old-cache", "all-cache", "images keep current"] });
+        expect(cleanup([5000, 5000, 5000, 5000]).status).toBe(1);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }, shellIntegrationTimeout);
+
     it("shows release versions and refreshes a local mirror origin", () => {
       const dir = mkdtempSync(join(tmpdir(), "cp-mirror-"));
       try {
