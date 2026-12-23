@@ -11,6 +11,9 @@ if (mode === "early-signal") {
 
     if (request.url === "/hang") {
       await new Promise(() => {});
+    } else if (request.url === "/hang-answering") {
+      response.write("part");
+      await new Promise(() => {});
     } else {
       let bodyBytes = 0;
       for await (const chunk of request) {

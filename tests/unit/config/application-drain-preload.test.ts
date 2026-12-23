@@ -76,6 +76,25 @@ describe("production application drain preload", () => {
     expect(fixture.output).not.toContain("trace-warnings --require");
   });
 
+  it.each([
+    ["GET", "/hang", 0],
+    ["POST", "/hang-answering", 0],
+    ["POST", "/hang", 1],
+  ])("after the client left %s %s, exits with %i", async (method, path, code) => {
+    const fixture = startFixture("request", 1_000);
+    const port = Number((await fixture.message("ready")).port);
+    const socket = connect(port, "127.0.0.1");
+    socket.write(`${method} ${path} HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n`);
+    await fixture.message("admitted");
+    if (path === "/hang-answering") await once(socket, "data");
+    socket.destroy();
+    fixture.child.send("signal");
+
+    expect(await fixture.closed).toEqual({ code, signal: null });
+    // An unanswered change keeps the whole deadline; the others do not wait for it.
+    expect(fixture.output.includes("event=application_drain_timeout")).toBe(code === 1);
+  });
+
   it("exits cleanly when termination arrives before the framework owns a server", async () => {
     const fixture = startFixture("early-signal", 2_000);
     const result = await fixture.closed;

@@ -6,6 +6,7 @@ const https = process.getBuiltinModule("node:https");
 
 const INSTALLATION_KEY = Symbol.for("clean-pay.application-drain-preload.v1");
 const DEFAULT_DRAIN_TIMEOUT_MS = 115_000;
+const ABANDONED_REQUEST_GRACE_MS = 10_000;
 const TEST_DRAIN_TIMEOUT_ENV = "CLEAN_PAY_TEST_APPLICATION_DRAIN_TIMEOUT_MS";
 const INHERITED_NODE_OPTIONS_ENV = "CLEAN_PAY_INHERITED_NODE_OPTIONS";
 
@@ -21,6 +22,7 @@ function installApplicationDrain() {
   const servers = new Map();
   const activeRequests = new Set();
   const timeoutMs = readDrainTimeoutMs();
+  const abandonedGraceMs = Math.min(ABANDONED_REQUEST_GRACE_MS, timeoutMs / 2);
   const state = {
     completed: false,
     drainStarted: false,
@@ -81,7 +83,23 @@ function installApplicationDrain() {
             settleRequest(record);
           };
           response.once("finish", settleResponse);
-          response.once("close", settleResponse);
+          response.once("close", () => {
+            settleResponse();
+            // Next.js never settles its handler when the client leaves while an
+            // answer is being sent, so such a request would hold every later
+            // shutdown until the deadline. A read, or an answer already being
+            // sent, has nothing left to protect after a short grace. A change
+            // that has not been answered yet is still waited for.
+            if (
+              !response.writableFinished
+              && (request.method === "GET" || request.method === "HEAD" || response.headersSent)
+            ) {
+              setTimeout(() => {
+                record.handlerSettled = true;
+                settleRequest(record);
+              }, abandonedGraceMs).unref();
+            }
+          });
 
           let result;
           try {
