@@ -79,3 +79,20 @@ it("prints a plan's term the way RemnaShop counts it", () => {
     .toEqual(["без срока", "7 дней", "1 месяц", "3 месяца", "6 месяцев", "1 год", "2 года"]);
   expect(days(30)).toBe("30 дней");
 });
+
+it("solves the captcha for the action the shop checks", async () => {
+  // RemnaShop 1.3.1 refuses a token made for any other action, and with it every e-mail code.
+  const widget = vi.fn((container: unknown, options: { action: string; callback: (token: string) => void }) => {
+    void container; queueMicrotask(() => options.callback("solved")); return "widget";
+  });
+  vi.stubGlobal("turnstile", { render: widget, reset: vi.fn(), remove: vi.fn() });
+  answers["/auth/v1/email/request-code"] = () => new Response(null, { status: 204 });
+  render(createElement(V1Login, { redirectTo: "/cabinet", email: true, telegram: false, turnstileSiteKey: "site-key" }));
+  await waitFor(() => expect(widget).toHaveBeenCalled());
+  expect(widget.mock.calls[0][1].action).toBe("login_email");
+  fireEvent.change(screen.getByLabelText("E-mail"), { target: { value: "a@example.test" } });
+  await waitFor(() => expect((screen.getByRole("button", { name: "Получить код" }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole("button", { name: "Получить код" }));
+  await screen.findByLabelText("Код из письма");
+  expect(calls("/auth/v1/email/request-code").at(-1)).toMatchObject({ captchaToken: "solved" });
+});

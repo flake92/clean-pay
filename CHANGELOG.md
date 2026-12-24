@@ -7,6 +7,21 @@
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-25
+
+Поддержка RemnaShop 1.3.1. С 1.2.1 и 1.3.0 эта версия тоже работает.
+Обновите Clean Pay раньше магазина.
+
+### Исправлено
+
+- Вход по коду из письма работает с RemnaShop 1.3.1 при включённой капче
+  Turnstile. Магазин начал проверять, для какого действия она пройдена, и
+  отклонял бы проверку из кабинета.
+
+### Изменено
+
+- Переезд через меню ставит RemnaShop 1.3.1.
+
 ## [0.8.1] - 2026-12-24
 
 ### Исправлено
@@ -1080,7 +1095,8 @@ Enter (`main`).
 - Если внешняя интеграция неофициально вызывала `/api/bff/*`, её нужно перевести на
   поддерживаемые внешние controllers; браузерные BFF-контракты больше не существуют.
 
-[Unreleased]: https://github.com/flake92/clean-pay/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/flake92/clean-pay/compare/v0.8.2...HEAD
+[0.8.2]: https://github.com/flake92/clean-pay/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/flake92/clean-pay/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/flake92/clean-pay/compare/v0.7.7...v0.8.0
 [0.7.7]: https://github.com/flake92/clean-pay/compare/v0.7.6...v0.7.7
