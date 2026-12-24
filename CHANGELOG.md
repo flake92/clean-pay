@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-24
+
 ### Исправлено
 
 - Обновление больше не держит сайт недоступным почти две минуты. Если клиент
@@ -1078,7 +1080,8 @@ Enter (`main`).
 - Если внешняя интеграция неофициально вызывала `/api/bff/*`, её нужно перевести на
   поддерживаемые внешние controllers; браузерные BFF-контракты больше не существуют.
 
-[Unreleased]: https://github.com/flake92/clean-pay/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/flake92/clean-pay/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/flake92/clean-pay/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/flake92/clean-pay/compare/v0.7.7...v0.8.0
 [0.7.7]: https://github.com/flake92/clean-pay/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/flake92/clean-pay/compare/v0.7.5...v0.7.6
