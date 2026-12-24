@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 
 import { Button, InputText } from "@/frontend/components/sakai/form-foundation";
 import { TurnstileWidget, type TurnstileHandle } from "@/frontend/components/turnstile-widget";
+import { emailCodeCaptchaAction } from "@/shared/auth/email-code-captcha";
 import { prepareNativeEmailCodeRequest } from "./native-email-availability";
 
 const requestPath = "/auth/v1/email/request-code";
@@ -99,7 +100,7 @@ export function NativeEmailPreview({ turnstileSiteKey }: { turnstileSiteKey?: st
         </label>
       ) : null}
       {turnstileSiteKey && !awaitingCode ? (
-        <TurnstileWidget action="native_email_code" siteKey={turnstileSiteKey}
+        <TurnstileWidget action={emailCodeCaptchaAction} siteKey={turnstileSiteKey}
           onToken={setCaptchaToken} onReady={setChallenge} />
       ) : null}
       <Button type="submit" disabled={pending || Boolean(turnstileSiteKey && !awaitingCode && !captchaToken)}>

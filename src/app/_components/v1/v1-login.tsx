@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import { TurnstileWidget, type TurnstileHandle } from "@/frontend/components/turnstile-widget";
+import { emailCodeCaptchaAction } from "@/shared/auth/email-code-captcha";
 import { oauthAuthorizeUrls, oauthProviderNames, type OAuthProvider } from "@/shared/auth/oauth-providers";
 import { oauthRedirectKey } from "./v1-oauth-return";
 import { postSignIn } from "./v1-sign-in-request";
@@ -152,7 +153,7 @@ export function V1Login({ redirectTo, email: emailEnabled, telegram, oauth = [],
           <label className="cab-field"><span className="cab-hidden">E-mail</span>
             <input type="email" name="email" autoComplete="email" placeholder="Введите e-mail" required maxLength={255} value={email}
               disabled={busy} onChange={event => setEmail(event.currentTarget.value)} /></label>
-          {turnstileSiteKey ? <TurnstileWidget action="native_email_code" siteKey={turnstileSiteKey} onToken={setCaptcha} onReady={ready} /> : null}
+          {turnstileSiteKey ? <TurnstileWidget action={emailCodeCaptchaAction} siteKey={turnstileSiteKey} onToken={setCaptcha} onReady={ready} /> : null}
           <Btn type="submit" tone="accent" busy={busy} disabled={Boolean(turnstileSiteKey && !captcha)}>Получить код</Btn>
           <p><small>Пароль не нужен. Если аккаунта ещё нет, мы его создадим.</small></p>
         </form>
