@@ -84,7 +84,7 @@ it("accepts a routed bodyless POST stream but rejects even one unlabelled payloa
   transport.mockResolvedValueOnce(Response.json({items:[a],total:1}));
   const accepted=await connect(request([]));
   expect(accepted.status).toBe(200);
-  expect(await accepted.json()).toEqual({url:link});
+  expect(await accepted.json()).toEqual({url:link,happ:expect.stringMatching(/^happ:\/\/crypt4\/[A-Za-z0-9+/]{683}=$/u)});
 });
 
 it("returns only one selected destination over the existing actor-scoped upstream read",async()=>{
@@ -97,7 +97,7 @@ it("returns only one selected destination over the existing actor-scoped upstrea
   expect(result.headers.get("referrer-policy")).toBe("no-referrer");
   expect(result.headers.get("location")).toBeNull();
   expect(result.headers.getSetCookie()).toEqual([]);
-  expect(await result.json()).toEqual({url:link});
+  expect(await result.json()).toEqual({url:link,happ:expect.stringMatching(/^happ:\/\/crypt4\/[A-Za-z0-9+/]{683}=$/u)});
   expect(transport).toHaveBeenCalledTimes(1);
   const [url,init]=transport.mock.calls[0];
   expect(String(url)).toBe("https://upstream.test/api/v1/subscriptions/me");

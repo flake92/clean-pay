@@ -28,10 +28,11 @@ export function detectPlatform(agent: string, touches = 0) {
   if (/macintosh/iu.test(agent)) return "macos";
   return /linux|x11/iu.test(agent) ? "linux" : null;
 }
-export const appLink = (template: string, encode: "raw" | "component", url: string) =>
-  template.replaceAll("{{SUBSCRIPTION_LINK}}", () => encode === "component" ? encodeURIComponent(url) : url);
+/** Happ gets its encrypted link: a plain one opens the app but may not add the subscription. */
+export const appLink = (template: string, encode: "raw" | "component", url: string, happ?: string | null) =>
+  happ && template === "happ://add/{{SUBSCRIPTION_LINK}}" ? happ : template.replaceAll("{{SUBSCRIPTION_LINK}}", () => encode === "component" ? encodeURIComponent(url) : url);
 
-function StepButton({ button, url, first }: { button: GuideButton; url: string; first: boolean }) {
+function StepButton({ button, url, happ, first }: { button: GuideButton; url: string; happ: string | null; first: boolean }) {
   const [copied, setCopied] = useState(false);
   const tone = first ? "primary" : "glass";
   if (button.kind === "copy_link") {
@@ -39,7 +40,7 @@ function StepButton({ button, url, first }: { button: GuideButton; url: string; 
   }
   return button.kind === "external"
     ? <a className={buttonClass(tone)} href={button.url} target="_blank" rel="noreferrer"><Icon name="download" />{say(button.label)}</a>
-    : <a className={buttonClass(tone)} href={appLink(button.template, button.encode, url)}><Icon name="plus" />{say(button.label)}</a>;
+    : <a className={buttonClass(tone)} href={appLink(button.template, button.encode, url, happ)}><Icon name="plus" />{say(button.label)}</a>;
 }
 
 function LinkCard({ url, subscriptionId, canReissue, onReissued }: { url: string; subscriptionId: number; canReissue: boolean; onReissued(): Promise<void> }) {
@@ -75,6 +76,7 @@ export function V1Connect({ subscriptionId }: { subscriptionId: number | null })
   const { overview, failed } = useOverview();
   const [guide, setGuide] = useState<ConnectGuide | null>(null);
   const [url, setUrl] = useState("");
+  const [happ, setHapp] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [stage, setStage] = useState<"start" | "pick" | number>("start");
   const [other, setOther] = useState(false);
@@ -85,8 +87,8 @@ export function V1Connect({ subscriptionId }: { subscriptionId: number | null })
 
   const loadLink = useCallback(async () => {
     if (!id) return;
-    const result = await callV1<{ url: string }>(`/auth/v1/session/subscriptions/connect?subscription_id=${id}`, null);
-    if (result.status === 200 && result.data) { setUrl(result.data.url); setError(""); }
+    const result = await callV1<{ url: string; happ?: string | null }>(`/auth/v1/session/subscriptions/connect?subscription_id=${id}`, null);
+    if (result.status === 200 && result.data) { setUrl(result.data.url); setHapp(result.data.happ ?? null); setError(""); }
     else setError("Не удалось получить ссылку. Попробуйте ещё раз.");
   }, [id]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- the state is set after the request
@@ -131,7 +133,7 @@ export function V1Connect({ subscriptionId }: { subscriptionId: number | null })
           {other && step.buttons.some(button => button.kind === "external") ? step.buttons.map((button, index) => button.kind === "external"
             ? <div key={index} className="cab-stack"><Qr text={button.url} label={`QR-код: ${say(button.label)} ${app.name}`} /><CopyField label="Ссылка на приложение" value={button.url} hint="Откройте на нужном устройстве" /></div> : null) : null}
           <div className="cab-hero__buttons">
-            {(other ? step.buttons.filter(button => button.kind === "copy_link") : step.buttons).map((button, index) => <StepButton key={index} button={button} url={url} first={index === 0 && !other} />)}
+            {(other ? step.buttons.filter(button => button.kind === "copy_link") : step.buttons).map((button, index) => <StepButton key={index} button={button} url={url} happ={happ} first={index === 0 && !other} />)}
             {last ? <a className={buttonClass(step.buttons.length ? "glass" : "primary")} href="/cabinet"><Icon name="check" />Готово</a>
               : <Btn tone={other ? "primary" : "accent"} onClick={() => setStage(stage + 1)}>Следующий шаг</Btn>}
             <Btn tone="plain" onClick={() => setStage(stage === 0 ? "start" : stage - 1)}>Назад</Btn>

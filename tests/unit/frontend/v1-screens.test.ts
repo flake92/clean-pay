@@ -108,6 +108,18 @@ it("leads through the steps of the guide", async () => {
   expect(screen.getByRole("link", { name: "Добавить" }).getAttribute("href")).toBe("happ://add/https://sub.example/abc");
 });
 
+it("opens Happ with its encrypted link and leaves other apps the plain one", async () => {
+  vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Linux; Android 15; Pixel 9)", maxTouchPoints: 5 });
+  answers[root + "/connect-guide"] = () => Response.json(guide);
+  answers[`${root}/subscriptions/connect?subscription_id=7`] = () => Response.json({ url: "https://sub.example/abc", happ: "happ://crypt4/c2VjcmV0" });
+  render(createElement(V1Connect, { subscriptionId: 7 }));
+  fireEvent.click(await screen.findByRole("button", { name: "Настроить на этом устройстве" }));
+  fireEvent.click(screen.getByRole("button", { name: "Следующий шаг" }));
+  expect(screen.getByRole("link", { name: "Добавить" }).getAttribute("href")).toBe("happ://crypt4/c2VjcmV0");
+  expect(screen.getByDisplayValue("https://sub.example/abc")).toBeTruthy();
+  expect(appLink("incy://add/{{SUBSCRIPTION_LINK}}", "raw", "https://a.b/c", "happ://crypt4/x")).toBe("incy://add/https://a.b/c");
+});
+
 it("still gives the link and its QR code without a guide", async () => {
   answers[`${root}/subscriptions/connect?subscription_id=7`] = () => Response.json({ url: "https://sub.example/abc" });
   render(createElement(V1Connect, { subscriptionId: 7 }));

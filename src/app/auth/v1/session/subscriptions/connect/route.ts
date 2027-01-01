@@ -6,6 +6,7 @@ import {
   validateRequestSource,
   nativeFeatureEnabled,
 } from "@/app/_composition/remnashop-v1-runtime";
+import { happLink } from "./happ-link";
 
 const headers = { "cache-control": "no-store", "referrer-policy": "no-referrer" };
 const reply = (status: number) => new NextResponse(null, { status, headers });
@@ -71,7 +72,8 @@ export async function POST(request: Request) {
     // URL syntax or fragments in a browser destination from this new boundary.
     if (!/^https:\/\//u.test(selected.url) || /[\u0000-\u0020\u007f\\#]/u.test(selected.url)
       || !isValidSubscriptionUrl(selected.url)) return reply(404);
-    return NextResponse.json({ url: new URL(selected.url).toString() }, { headers });
+    const url = new URL(selected.url).toString();
+    return NextResponse.json({ url, happ: happLink(url) }, { headers });
   } catch {
     return reply(503);
   }
